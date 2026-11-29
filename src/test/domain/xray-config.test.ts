@@ -659,7 +659,7 @@ describe('XrayConfigCompiler', () => {
 
   it('coerces removed VMess security and maps stream method alias in raw configs', () => {
     const rawConfig: XrayConfig = {
-      log: { loglevel: 'warning' },
+      log: { logLevel: 'warning' },
       inbounds: [],
       outbounds: [
         {
@@ -733,7 +733,7 @@ describe('XrayConfigCompiler', () => {
       },
     );
 
-    expect(config.version).toMatchObject({ min: '26.10.31' });
+    expect(config.version).toMatchObject({ min: '26.11.9' });
     expect(config.outbounds[0]).toMatchObject({
       protocol: 'hysteria',
       settings: {
@@ -778,7 +778,7 @@ describe('XrayConfigCompiler', () => {
       },
     );
 
-    expect(config.version).toMatchObject({ min: '26.10.31' });
+    expect(config.version).toMatchObject({ min: '26.11.9' });
     expect(config.outbounds[0]).toMatchObject({
       protocol: 'wireguard',
       settings: {
@@ -1045,7 +1045,7 @@ describe('XrayConfigCompiler', () => {
     const config = XrayConfigCompiler.compile(
       makeServer({
         rawConfig: {
-          log: { loglevel: 'warning' },
+          log: { logLevel: 'warning' },
           version: { max: '99.0.0' },
           inbounds: [],
           outbounds: [
@@ -1073,7 +1073,7 @@ describe('XrayConfigCompiler', () => {
       },
     );
 
-    expect(config.version).toEqual({ min: '26.10.31', max: '99.0.0' });
+    expect(config.version).toEqual({ min: '26.11.9', max: '99.0.0' });
   });
 
   it('rejects raw outbound tag proxy when the protocol is not a tunnel', () => {

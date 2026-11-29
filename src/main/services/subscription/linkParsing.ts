@@ -201,15 +201,36 @@ function withMkcpLegacyMasks(
   return next;
 }
 
+/**
+ * Link schemes the client imports. `http://` proxy links are left out: an
+ * `https://` line is a subscription URL here.
+ */
+const LINK_SCHEMES = [
+  'vless',
+  'vmess',
+  'trojan',
+  'ss',
+  'hy2',
+  'hysteria2',
+  'wireguard',
+  'wg',
+  'socks',
+  'socks5',
+  'socks5h',
+] as const;
+
+const LINK_PATTERN = new RegExp(
+  `(?:${[...LINK_SCHEMES].sort((a, b) => b.length - a.length).join('|')}):\\/\\/[^\\s<>"'\`]+`,
+  'gi',
+);
+
+function linkScheme(link: string): string {
+  const end = link.indexOf('://');
+  return end > 0 ? link.slice(0, end).toLowerCase() : '';
+}
+
 export function isSupportedLink(link: string): boolean {
-  const normalized = link.toLowerCase();
-  return (
-    normalized.startsWith('vless://') ||
-    normalized.startsWith('trojan://') ||
-    normalized.startsWith('ss://') ||
-    normalized.startsWith('hy2://') ||
-    normalized.startsWith('hysteria2://')
-  );
+  return (LINK_SCHEMES as readonly string[]).includes(linkScheme(link));
 }
 
 /**
@@ -229,9 +250,7 @@ export function containsHappEncryptedLink(input: string): boolean {
 
 export function extractSupportedLinks(input: string): string[] {
   // Stop before common HTML delimiters so links embedded in markup are still valid.
-  const matches = input.match(
-    /(?:vless|trojan|ss|hy2|hysteria2):\/\/[^\s<>"'`]+/gi,
-  );
+  const matches = input.match(LINK_PATTERN);
   if (!matches) return [];
 
   return matches
@@ -872,24 +891,384 @@ function parseShadowsocksLink(link: string): VlessConfig | null {
   }
 }
 
+interface LinkParts {
+  /** Still percent-encoded; may be base64 with a raw `/` in it. */
+  userinfo: string;
+  /** Bracketed for IPv6, as the link writes it. */
+  host: string;
+  port: number | null;
+  params: URLSearchParams;
+  name: string;
+}
+
+/**
+ * Splits `scheme://userinfo@host:port/?query#name` by hand: URL() would end
+ * the authority at a `/` inside a base64 key or login, which WireGuard keys
+ * and v2rayN's SOCKS links often carry unescaped.
+ */
+function splitLink(link: string): LinkParts | null {
+  const start = link.indexOf('://');
+  if (start < 0) return null;
+  let rest = link.slice(start + 3);
+  const hashAt = rest.indexOf('#');
+  const name = hashAt >= 0 ? safeDecodeComponent(rest.slice(hashAt + 1)) : '';
+  if (hashAt >= 0) rest = rest.slice(0, hashAt);
+  const queryAt = rest.indexOf('?');
+  const query = queryAt >= 0 ? rest.slice(queryAt + 1) : '';
+  let authority = queryAt >= 0 ? rest.slice(0, queryAt) : rest;
+  authority = authority.replace(/\/+$/, '');
+  const at = authority.lastIndexOf('@');
+  const userinfo = at >= 0 ? authority.slice(0, at) : '';
+  const hostPort = authority.slice(at + 1);
+  let host = hostPort;
+  let portText = '';
+  if (hostPort.startsWith('[')) {
+    const close = hostPort.indexOf(']');
+    if (close < 0) return null;
+    host = hostPort.slice(0, close + 1);
+    portText = hostPort.slice(close + 1).replace(/^:/, '');
+  } else {
+    const colon = hostPort.lastIndexOf(':');
+    if (colon >= 0) {
+      host = hostPort.slice(0, colon);
+      portText = hostPort.slice(colon + 1);
+    }
+  }
+  if (!host || (portText !== '' && !/^\d+$/.test(portText))) return null;
+  const port = portText === '' ? null : Number(portText);
+  if (port !== null && (port < 1 || port > 65535)) return null;
+  return {
+    userinfo,
+    host,
+    port,
+    // A `+` is part of a base64 key here, not a space.
+    params: new URLSearchParams(query.replace(/\+/g, '%2B')),
+    name,
+  };
+}
+
+/** The first of several spellings panels use for one query parameter. */
+function firstParam(params: URLSearchParams, ...names: string[]): string {
+  const byName = new Map<string, string>();
+  for (const [key, value] of params) {
+    const lower = key.toLowerCase().replace(/[-_]/g, '');
+    if (!byName.has(lower)) byName.set(lower, value.trim());
+  }
+  for (const name of names) {
+    const value = byName.get(name.toLowerCase().replace(/[-_]/g, ''));
+    if (value) return value;
+  }
+  return '';
+}
+
+function splitList(value: string): string[] {
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+/** v2rayN's `vmess://` payload: base64 of a JSON object. */
+function decodeVmessJson(body: string): Record<string, unknown> | null {
+  const decoded = decodeBase64Url(body.split('#', 1)[0]!.trim());
+  if (!decoded) return null;
+  try {
+    const parsed = JSON.parse(decoded) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const XHTTP_MODES = ['auto', 'packet-up', 'stream-up', 'stream-one'];
+
+/**
+ * v2rayN's VMess JSON in share-link standard parameters, so one parser reads
+ * both forms. Its `type` is the header type of RAW and mKCP, the mode of gRPC
+ * and XHTTP; `path` is gRPC's serviceName and mKCP's seed.
+ * @see https://github.com/2dust/v2rayN/wiki/Description-of-VMess-share-link
+ */
+function vmessJsonToParams(json: Record<string, unknown>): URLSearchParams {
+  const text = (value: unknown): string =>
+    typeof value === 'string'
+      ? value.trim()
+      : typeof value === 'number'
+        ? String(value)
+        : '';
+  const params = new URLSearchParams();
+  const set = (key: string, value: unknown): void => {
+    const v = text(value);
+    if (v) params.set(key, v);
+  };
+  const network = (text(json.net) || 'tcp').toLowerCase();
+  const kind = text(json.type).toLowerCase();
+  params.set('type', network);
+  const tls = text(json.tls).toLowerCase();
+  if (tls && tls !== 'none') params.set('security', tls);
+  set('sni', json.sni);
+  set('fp', json.fp);
+  set('alpn', json.alpn);
+  set('pbk', json.pbk);
+  set('sid', json.sid);
+  set('spx', json.spx);
+  set('insecure', json.insecure ?? json.allowInsecure);
+  set('encryption', json.scy);
+  switch (network) {
+    case 'grpc':
+      set('serviceName', json.path);
+      set('authority', json.host);
+      if (kind === 'multi') params.set('mode', 'multi');
+      break;
+    case 'kcp':
+    case 'mkcp':
+      if (kind && kind !== 'none') params.set('headerType', kind);
+      set('seed', json.path);
+      break;
+    case 'xhttp':
+    case 'splithttp':
+      set('host', json.host);
+      set('path', json.path);
+      if (XHTTP_MODES.includes(kind)) params.set('mode', kind);
+      break;
+    default:
+      set('host', json.host);
+      set('path', json.path);
+      if (kind === 'http') params.set('headerType', 'http');
+  }
+  return params;
+}
+
+/**
+ * VMess in v2rayN's base64 JSON form, or in the share-link standard's
+ * `vmess://uuid@host:port?…` with the VMess security in `encryption`.
+ * @see https://github.com/XTLS/Xray-core/discussions/716
+ */
+function parseVmessLink(link: string): VlessConfig | null {
+  try {
+    const normalizedLink = normalizeLinkForParsing(link);
+    const body = normalizedLink.slice('vmess://'.length);
+    const json = decodeVmessJson(body);
+    let id: string;
+    let idHost: string;
+    let port: number;
+    let name: string;
+    let params: URLSearchParams;
+    if (json) {
+      id = String(json.id ?? '').trim();
+      const add = String(json.add ?? '').trim();
+      idHost = add.includes(':') && !add.startsWith('[') ? `[${add}]` : add;
+      port = Number(json.port);
+      name = String(json.ps ?? '').trim();
+      params = vmessJsonToParams(json);
+    } else {
+      const parts = splitLink(normalizedLink);
+      if (!parts) return null;
+      id = safeDecodeComponent(parts.userinfo);
+      idHost = parts.host;
+      port = parts.port ?? 443;
+      name = parts.name;
+      params = parts.params;
+    }
+    const address = unbracketIpv6(idHost);
+    if (
+      !id ||
+      !address ||
+      !Number.isInteger(port) ||
+      port < 1 ||
+      port > 65535
+    ) {
+      return null;
+    }
+
+    const stream = parseLinkStreamParams(params, 'none');
+    if (!stream) return null;
+    const vmessSecurity = (params.get('encryption') || 'auto').toLowerCase();
+    const uuid = createStableServerId(id, idHost, port, [
+      'vmess',
+      stream.type,
+      stream.security,
+      stream.sni,
+      stream.fp,
+      stream.pbk,
+      stream.sid,
+      stream.path,
+      stream.host,
+      stream.serviceName,
+      stream.mode,
+      vmessSecurity,
+      String(stream.allowInsecure),
+    ]);
+    return {
+      ...stream,
+      uuid,
+      userId: id,
+      address,
+      port,
+      name: name || 'VMess Server',
+      protocol: 'vmess',
+      vmessSecurity: vmessSecurity as VlessConfig['vmessSecurity'],
+    };
+  } catch {
+    // The base64 payload is the credential; there is no host to show.
+    logger.error('SubscriptionService', 'Error parsing VMess link');
+    return null;
+  }
+}
+
+/** `reserved` as `1,2,3`, or as the base64 of those three bytes. */
+function parseWireGuardReserved(value: string): number[] | undefined {
+  if (!value) return undefined;
+  if (/^\d{1,3}(?:\s*,\s*\d{1,3}){2}$/.test(value)) {
+    const bytes = value.split(',').map((item) => Number(item.trim()));
+    return bytes.every((byte) => byte <= 255) ? bytes : undefined;
+  }
+  const decoded = Buffer.from(
+    value.replace(/-/g, '+').replace(/_/g, '/'),
+    'base64',
+  );
+  return decoded.length === 3 ? [...decoded] : undefined;
+}
+
+/**
+ * WireGuard in the form v2rayN, NekoBox and Hiddify share:
+ * `wireguard://<private key>@host:port?publickey=…&address=…&reserved=…&mtu=…`.
+ * Panels spell the parameters differently (`public_key`, `ip`, `psk`), so
+ * those are read as well.
+ */
+function parseWireGuardLink(link: string): VlessConfig | null {
+  try {
+    const parts = splitLink(normalizeLinkForParsing(link));
+    if (!parts) return null;
+    const { params } = parts;
+    const secretKey =
+      safeDecodeComponent(parts.userinfo) ||
+      firstParam(params, 'privatekey', 'secretkey');
+    const publicKey = firstParam(params, 'publickey', 'peerpublickey');
+    const wgAddress = splitList(
+      firstParam(params, 'address', 'ip', 'localaddress'),
+    );
+    const port = parts.port ?? 51820;
+    const address = unbracketIpv6(parts.host);
+    if (!secretKey || !publicKey || !address) return null;
+    if (wgAddress.length === 0) {
+      logger.warn('SubscriptionService', 'Skipping WireGuard link', {
+        reason: 'no tunnel address',
+      });
+      return null;
+    }
+
+    const mtu = parseOptionalIntegerQueryParam(firstParam(params, 'mtu'));
+    const keepAlive = parseOptionalIntegerQueryParam(
+      firstParam(params, 'keepalive', 'persistentkeepalive'),
+    );
+    const preSharedKey = firstParam(params, 'presharedkey', 'psk') || undefined;
+    const allowedIPs = splitList(firstParam(params, 'allowedips'));
+    const reserved = parseWireGuardReserved(firstParam(params, 'reserved'));
+    const peer = {
+      endpoint: `${parts.host}:${port}`,
+      publicKey,
+      ...(preSharedKey ? { preSharedKey } : {}),
+      ...(keepAlive !== undefined ? { keepAlive } : {}),
+      ...(allowedIPs.length > 0 ? { allowedIPs } : {}),
+    };
+    const uuid = createStableServerId(
+      createHashedIdentityToken('wg', secretKey, parts.host, port),
+      parts.host,
+      port,
+      [publicKey, wgAddress.join(','), reserved?.join(','), String(mtu ?? '')],
+    );
+    return {
+      uuid,
+      address,
+      port,
+      name: parts.name || 'WireGuard Server',
+      protocol: 'wireguard',
+      wgSecretKey: secretKey,
+      wgAddress,
+      wgPeers: [peer],
+      ...(mtu !== undefined ? { wgMtu: mtu } : {}),
+      ...(reserved ? { wgReserved: reserved } : {}),
+    };
+  } catch {
+    // Not redactUrl(): URL() would take a key with a raw `/` for the host.
+    logger.error('SubscriptionService', 'Error parsing WireGuard link');
+    return null;
+  }
+}
+
+/** `user:pass`, percent-encoded or (v2rayN) base64; empty for no login. */
+function parseProxyLogin(userinfo: string): { user: string; pass: string } {
+  const plain = safeDecodeComponent(userinfo);
+  if (!plain) return { user: '', pass: '' };
+  // Base64 has no `:`, so a login with one is already plain text.
+  const decoded = plain.includes(':') ? null : decodeBase64Url(plain);
+  const login =
+    decoded && decoded.includes(':') && !decoded.includes('�')
+      ? decoded
+      : plain;
+  const colon = login.indexOf(':');
+  if (colon < 0) return { user: login, pass: '' };
+  return { user: login.slice(0, colon), pass: login.slice(colon + 1) };
+}
+
+/**
+ * A SOCKS5 proxy: `socks://` as v2rayN writes it (the login in base64) and
+ * `socks5://user:pass@host:port` as most other clients do.
+ */
+function parseSocksLink(link: string): VlessConfig | null {
+  try {
+    const parts = splitLink(normalizeLinkForParsing(link));
+    if (!parts) return null;
+    const address = unbracketIpv6(parts.host);
+    const port = parts.port ?? 1080;
+    if (!address) return null;
+    const { user, pass } = parseProxyLogin(parts.userinfo);
+    const uuid = createStableServerId(
+      createHashedIdentityToken('sk', `${user}:${pass}`, parts.host, port),
+      parts.host,
+      port,
+      ['socks'],
+    );
+    return {
+      uuid,
+      address,
+      port,
+      name: parts.name || 'SOCKS Server',
+      protocol: 'socks',
+      ...(user ? { username: user, password: pass } : {}),
+    };
+  } catch {
+    // Not redactUrl(): URL() would take a base64 login with a `/` for the host.
+    logger.error('SubscriptionService', 'Error parsing SOCKS link');
+    return null;
+  }
+}
+
 function parseLink(link: string, identitySalt?: string): VlessConfig | null {
-  const normalized = link.toLowerCase();
-  if (normalized.startsWith('vless://')) {
-    return parseVlessLink(link, identitySalt);
+  switch (linkScheme(link)) {
+    case 'vless':
+      return parseVlessLink(link, identitySalt);
+    case 'vmess':
+      return parseVmessLink(link);
+    case 'trojan':
+      return parseTrojanLink(link);
+    case 'ss':
+      return parseShadowsocksLink(link);
+    case 'hy2':
+    case 'hysteria2':
+      return parseHysteria2Link(link);
+    case 'wireguard':
+    case 'wg':
+      return parseWireGuardLink(link);
+    case 'socks':
+    case 'socks5':
+    case 'socks5h':
+      return parseSocksLink(link);
+    default:
+      return null;
   }
-  if (normalized.startsWith('trojan://')) {
-    return parseTrojanLink(link);
-  }
-  if (normalized.startsWith('ss://')) {
-    return parseShadowsocksLink(link);
-  }
-  if (
-    normalized.startsWith('hy2://') ||
-    normalized.startsWith('hysteria2://')
-  ) {
-    return parseHysteria2Link(link);
-  }
-  return null;
 }
 
 export function parseDirectLinksFromText(input: string): VlessConfig[] {

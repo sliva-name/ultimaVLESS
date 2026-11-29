@@ -98,7 +98,7 @@
       },
       "empty": {
         "title": "Aún no hay servidores",
-        "body": "Añade una suscripción por su enlace o pega enlaces vless://, trojan://, ss://; cualquier otro texto se descarta.",
+        "body": "Añade una suscripción por su enlace o pega enlaces vless://, vmess://, trojan://, ss://, hy2://, wireguard://, socks://; cualquier otro texto se descarta.",
         "pasteLinks": "Pegar enlaces"
       },
       "home": {

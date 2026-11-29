@@ -250,7 +250,7 @@ export function normalizePerformanceSettings(
     muxConcurrency: clamp(
       value.muxConcurrency,
       1,
-      128,
+      1024,
       DEFAULT_PERFORMANCE_SETTINGS.muxConcurrency,
     ),
     xudpConcurrency: clamp(

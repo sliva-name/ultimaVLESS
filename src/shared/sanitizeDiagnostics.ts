@@ -14,7 +14,7 @@ const BASIC_AUTH_PATTERN = /(\bhttps?:\/\/)[^\s/@:]+:[^\s/@]+@/gi;
  * key looks like nothing the patterns above catch.
  */
 const SHARE_LINK_PATTERN =
-  /\b(vless|vmess|trojan|ss|hy2|hysteria2|wireguard):\/\/[^\s"'<>`]+/gi;
+  /\b(vless|vmess|trojan|ss|hy2|hysteria2|wireguard|wg|socks5h|socks5|socks):\/\/[^\s"'<>`]+/gi;
 
 /** IPs we deliberately keep as-is because they never reveal private identity. */
 const PRESERVED_IPS = new Set(['127.0.0.1', '0.0.0.0', '255.255.255.255']);
@@ -74,6 +74,9 @@ const SECRET_KEY_NAMES = new Set([
   'uuid',
   'password',
   'pass',
+  // SOCKS/HTTP proxy logins (`user` in Xray's config).
+  'user',
+  'username',
   'psk',
   'pbk',
   'sid',

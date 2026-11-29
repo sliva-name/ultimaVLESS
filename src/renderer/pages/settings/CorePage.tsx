@@ -125,7 +125,7 @@ export const CorePage: React.FC<{ net: NetworkSettings }> = ({ net }) => {
         <RowGroup>
           {toggle('muxEnabled', 'muxEnabled')}
           {perfSettings.muxEnabled &&
-            number('muxConcurrency', 'muxConcurrency', 1, 128)}
+            number('muxConcurrency', 'muxConcurrency', 1, 1024)}
           {number('xhttpMaxConnections', 'xhttpMaxConnections', 1, 16)}
         </RowGroup>
       </Panel>

@@ -5,7 +5,8 @@ export type XrayLogConfig = {
   /** File path, or `'none'` to disable. Access logs record every destination. */
   access?: string;
   error?: string;
-  loglevel: 'debug' | 'info' | 'warning' | 'error' | 'none';
+  /** `loglevel` before Xray v26.11.9, which still reads it (JSON keys match case-insensitively). */
+  logLevel: 'debug' | 'info' | 'warning' | 'error' | 'none';
   dnsLog?: boolean;
   /** IP redaction level applied by Xray itself. */
   maskAddress?: 'quarter' | 'half' | 'full';

@@ -8,7 +8,36 @@ export interface Subscription {
 import type { XrayConfig } from './xray-types';
 
 export type ServerProtocol =
-  'vless' | 'vmess' | 'trojan' | 'shadowsocks' | 'hysteria' | 'wireguard';
+  | 'vless'
+  | 'vmess'
+  | 'trojan'
+  | 'shadowsocks'
+  | 'hysteria'
+  | 'wireguard'
+  | 'socks'
+  | 'http'
+  /** Comes only from JSON configs: there is no share-link format for it. */
+  | 'masque';
+
+/**
+ * Every Xray outbound protocol that carries traffic to a server. Raw configs
+ * may tag only these `proxy`.
+ */
+export const SERVER_PROTOCOLS: readonly ServerProtocol[] = [
+  'vless',
+  'vmess',
+  'trojan',
+  'shadowsocks',
+  'hysteria',
+  'wireguard',
+  'socks',
+  'http',
+  'masque',
+];
+
+export function isServerProtocol(value: unknown): value is ServerProtocol {
+  return (SERVER_PROTOCOLS as readonly unknown[]).includes(value);
+}
 
 export type ServerTransport =
   | 'tcp'
@@ -50,8 +79,10 @@ export interface ServerConfig {
    * backwards compatibility.
    */
   protocol?: ServerProtocol;
-  /** Trojan/Shadowsocks/Hysteria auth password. */
+  /** Trojan/Shadowsocks/Hysteria auth password; SOCKS/HTTP proxy password. */
   password?: string;
+  /** SOCKS/HTTP proxy user; absent when the proxy needs no login. */
+  username?: string;
   /** Shadowsocks cipher method (only used when protocol === 'shadowsocks'). */
   method?: string;
   /** Allow self-signed / mismatched TLS certificates (from link params). */

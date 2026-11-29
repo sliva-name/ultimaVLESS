@@ -88,7 +88,7 @@
       },
       "empty": {
         "title": "还没有服务器",
-        "body": "通过链接添加订阅，或粘贴 vless://、trojan://、ss:// 链接——其他文本会被忽略。",
+        "body": "通过链接添加订阅，或粘贴 vless://、vmess://、trojan://、ss://、hy2://、wireguard://、socks:// 链接——其他文本会被忽略。",
         "pasteLinks": "粘贴链接"
       },
       "home": {
