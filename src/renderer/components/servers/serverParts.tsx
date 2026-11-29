@@ -29,6 +29,7 @@ export function describeServer(
 ): string {
   const protocol = server.protocol ?? 'vless';
   const name = PROTOCOL_NAMES[protocol] ?? String(protocol).toUpperCase();
+  if (protocol === 'http' && server.security === 'tls') return 'HTTPS';
   if (PROTOCOLS_WITHOUT_TRANSPORT.has(protocol)) return name;
   const transport = server.type ? TRANSPORT_NAMES[server.type] : undefined;
   const detail =
