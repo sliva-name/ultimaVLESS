@@ -127,6 +127,17 @@
       "manualHint": "The link is stored in manual configs, where you can change it. It grants access to the server: do not share it publicly.",
       "subscriptionHint": "These parameters come from the subscription and update with it: only the provider can change them. The link grants access to the server: do not share it publicly.",
       "fromDevice": "from device settings",
+      "chain": {
+        "title": "Connect through",
+        "direct": "Directly",
+        "hint": "Traffic goes to the chosen server first and from there to this one, which then sees only that server's address. Takes effect on the next connection.",
+        "missing": "The chosen server is no longer in the list, so connecting fails. Choose another one or Directly.",
+        "missingChoice": "Server not found",
+        "blockedWireguard": "WireGuard cannot be reached through another server.",
+        "blockedOwnDialer": "This server's config already sends it through an outbound of its own.",
+        "blockedUsedAsVia": "Another server connects through this one; a chain is at most two servers.",
+        "failed": "Could not save. Try again."
+      },
       "field": {
         "protocol": "Protocol",
         "address": "Address",

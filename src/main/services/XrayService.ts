@@ -30,6 +30,7 @@ import { trackOwnedXrayProcess } from './xray/ownedProcesses';
 import { sendConsoleBreak } from './xray/windowsConsoleBreak';
 import { findBusyLoopbackPort } from './xray/loopbackPorts';
 import { summarizeStartupFailure } from './xray/startupFailure';
+import { resolveChainVia } from './serverChain';
 
 export interface XrayUnexpectedExitEvent {
   config: VlessConfig;
@@ -200,6 +201,7 @@ export class XrayService extends EventEmitter {
         tunSplitDefaultRoute: options.tunSplitDefaultRoute,
         ports,
         performanceSettings: configService.getPerformanceSettings(),
+        via: resolveChainVia(config),
       });
     } catch (e) {
       const error = e instanceof Error ? e : new Error(String(e));

@@ -8,8 +8,12 @@ import {
   ErrorText,
   Foot,
   IconButton,
+  Select,
 } from '@/renderer/components/ui';
 import {
+  CHAIN_DIRECT,
+  chainChoices,
+  chainHint,
   describeServerSource,
   MASK,
   maskShareLink,
@@ -132,6 +136,28 @@ export const ServerDetailsDialog: React.FC<ServerDetailsDialogProps> = ({
                   })}
                 </dl>
               </div>
+
+              {details.chain && (
+                <section className="shrink-0 px-5 py-3 border-t border-line flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="m-0 text-xs leading-4 font-semibold text-fg2">
+                      {t('serverDetails.chain.title')}
+                    </h3>
+                    <Select
+                      value={details.chain.viaId ?? CHAIN_DIRECT}
+                      options={chainChoices(details.chain, t)}
+                      onChange={(choice) => void view.setVia(choice)}
+                      disabled={!!details.chain.blocked || view.chainSaving}
+                      ariaLabel={t('serverDetails.chain.title')}
+                      triggerClassName="max-w-56"
+                    />
+                  </div>
+                  <Foot>{chainHint(details.chain, t)}</Foot>
+                  {view.chainFailed && (
+                    <ErrorText>{t('serverDetails.chain.failed')}</ErrorText>
+                  )}
+                </section>
+              )}
 
               <section className="shrink-0 px-5 pt-3.5 pb-5 border-t border-line flex flex-col gap-2">
                 <h3 className="m-0 text-xs leading-4 font-semibold text-fg2">

@@ -131,6 +131,17 @@
       "manualHint": "El enlace se guarda en las configuraciones manuales, donde puedes cambiarlo. Da acceso al servidor: no lo publiques.",
       "subscriptionHint": "Estos parámetros vienen de la suscripción y se actualizan con ella: solo el proveedor puede cambiarlos. El enlace da acceso al servidor: no lo publiques.",
       "fromDevice": "de los ajustes del dispositivo",
+      "chain": {
+        "title": "Conectar a través de",
+        "direct": "Directamente",
+        "hint": "El tráfico va primero al servidor elegido y desde allí a este, que solo ve la dirección de aquel. Se aplica en la próxima conexión.",
+        "missing": "El servidor elegido ya no está en la lista, así que la conexión falla. Elige otro o Directamente.",
+        "missingChoice": "Servidor no encontrado",
+        "blockedWireguard": "A WireGuard no se puede llegar a través de otro servidor.",
+        "blockedOwnDialer": "La configuración de este servidor ya lo envía por una salida propia.",
+        "blockedUsedAsVia": "Otro servidor se conecta a través de este; una cadena tiene como máximo dos servidores.",
+        "failed": "No se pudo guardar. Inténtalo de nuevo."
+      },
       "field": {
         "protocol": "Protocolo",
         "address": "Dirección",

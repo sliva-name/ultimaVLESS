@@ -9,6 +9,7 @@ import type {
   ConnectResult,
   DisconnectResult,
   SaveManualLinksResult,
+  ServerChainView,
   ServerDetails,
   UpdateStatus,
 } from '@/shared/ipc';
@@ -100,6 +101,15 @@ export function createElectronApiMock(
     setSelectedServerId: vi.fn(async (_serverId: string | null) => true),
     getServerDetails: vi.fn(
       async (_serverId: string): Promise<ServerDetails | null> => null,
+    ),
+    setServerVia: vi.fn(
+      async (
+        _serverId: string,
+        viaId: string | null,
+      ): Promise<ServerChainView> => ({
+        viaId,
+        options: [],
+      }),
     ),
     getConnectionMode: vi.fn(async (): Promise<ConnectionMode> => 'proxy'),
     setConnectionMode: vi.fn(async (_mode: ConnectionMode) => true),

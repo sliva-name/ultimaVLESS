@@ -127,6 +127,17 @@
       "manualHint": "Link elle eklenen yapılandırmalarda saklanır ve orada değiştirilebilir. Sunucuya erişim sağlar: herkese açık paylaşmayın.",
       "subscriptionHint": "Bu parametreler abonelikten gelir ve onunla güncellenir: yalnızca sağlayıcı değiştirebilir. Link sunucuya erişim sağlar: herkese açık paylaşmayın.",
       "fromDevice": "cihaz ayarlarından",
+      "chain": {
+        "title": "Şunun üzerinden bağlan",
+        "direct": "Doğrudan",
+        "hint": "Trafik önce seçilen sunucuya, oradan bu sunucuya gider; bu sunucu yalnızca ilkinin adresini görür. Bir sonraki bağlantıda geçerli olur.",
+        "missing": "Seçilen sunucu artık listede yok, bu yüzden bağlantı başarısız olur. Başka birini veya Doğrudan'ı seçin.",
+        "missingChoice": "Sunucu bulunamadı",
+        "blockedWireguard": "WireGuard'a başka bir sunucu üzerinden ulaşılamaz.",
+        "blockedOwnDialer": "Bu sunucunun yapılandırması onu zaten kendi çıkışı üzerinden gönderiyor.",
+        "blockedUsedAsVia": "Başka bir sunucu bunun üzerinden bağlanıyor; bir zincir en fazla iki sunucudur.",
+        "failed": "Kaydedilemedi. Tekrar deneyin."
+      },
       "field": {
         "protocol": "Protokol",
         "address": "Adres",

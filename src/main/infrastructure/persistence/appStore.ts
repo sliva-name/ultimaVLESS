@@ -28,6 +28,11 @@ export interface AppStoreSchema {
     string,
     { ping: number | null; pingTime?: number; pingStale?: boolean }
   >;
+  /**
+   * Proxy chains: server id → the id of the server it is reached through.
+   * Kept apart from `servers`, which a subscription refresh rewrites.
+   */
+  serverChains?: Record<string, string>;
   selectedServerId: string | null;
   connectionMode: ConnectionMode;
   pendingTunReconnect: {

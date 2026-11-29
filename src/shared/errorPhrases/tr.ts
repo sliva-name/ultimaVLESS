@@ -126,4 +126,6 @@ export const tr: ErrorPhrases = {
   subscriptionUrlTooLong: 'Abonelik adresi çok uzun (en fazla $<max> karakter)',
   manualLinksTooLarge:
     'Bağlantılarda çok fazla metin var (en fazla $<max> karakter)',
+  chainViaMissing:
+    'Bu sunucunun üzerinden bağlandığı sunucu artık listede yok. Ayrıntılarında başka birini veya Doğrudan’ı seçin.',
 };

@@ -8,6 +8,7 @@ import {
 import { normalizePerformanceSettings } from '@/shared/performanceSettings';
 import { describeExecutable } from '@/main/services/runningApps';
 import { buildServerDetails } from '@/main/services/serverDetails';
+import { chainChoiceError, describeChain } from '@/main/services/serverChain';
 import { logger } from '@/main/services/LoggerService';
 import { IPC_INVOKE_CHANNELS, TunCapabilityStatus } from '@/shared/ipc';
 import type { SnapshotReason } from '@/main/runtime/SnapshotPublisher';
@@ -84,12 +85,44 @@ export function registerSettingsHandlers({
         throw new Error('Invalid server id');
       }
       const server = deps.serverRepository.get(serverId);
-      return server
-        ? buildServerDetails(
-            server,
-            deps.configService.getPerformanceSettings(),
-          )
-        : null;
+      if (!server) return null;
+      return {
+        ...buildServerDetails(
+          server,
+          deps.configService.getPerformanceSettings(),
+        ),
+        chain: describeChain(
+          server,
+          deps.serverRepository.list(),
+          deps.configService.getServerChains(),
+        ),
+      };
+    },
+  );
+
+  // "Connect through": takes effect on the next connection to the server.
+  ipcMain.handle(
+    IPC_INVOKE_CHANNELS.setServerVia,
+    (event: IpcMainInvokeEvent, serverId: unknown, viaId: unknown) => {
+      assertTrustedSender(event);
+      if (typeof serverId !== 'string' || serverId.trim().length === 0) {
+        throw new Error('Invalid server id');
+      }
+      if (viaId !== null && (typeof viaId !== 'string' || viaId.length === 0)) {
+        throw new Error('Invalid chain server id');
+      }
+      const server = deps.serverRepository.get(serverId);
+      if (!server) throw new Error('Server was not found');
+      const servers = deps.serverRepository.list();
+      const chains = deps.configService.getServerChains();
+      const error = chainChoiceError(server, viaId, servers, chains);
+      if (error) throw new Error(error);
+      deps.configService.setServerVia(serverId, viaId);
+      return describeChain(
+        server,
+        servers,
+        deps.configService.getServerChains(),
+      );
     },
   );
 

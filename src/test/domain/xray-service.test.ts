@@ -47,7 +47,10 @@ vi.mock('@/main/services/XrayConfigCompiler', () => ({
   XrayConfigCompiler: { compile: vi.fn(() => ({})) },
 }));
 vi.mock('@/main/services/ConfigService', () => ({
-  configService: { getPerformanceSettings: vi.fn(() => ({})) },
+  configService: {
+    getPerformanceSettings: vi.fn(() => ({})),
+    getServerChains: vi.fn(() => ({})),
+  },
 }));
 vi.mock('@/main/services/networkProbe', () => ({ probeTcpPort: vi.fn() }));
 vi.mock('@/main/services/xray/loopbackPorts', () => ({

@@ -20,6 +20,7 @@ import {
   PingResult,
   RefreshSubscriptionsResult,
   SaveManualLinksResult,
+  ServerChainView,
   ServerDetails,
   TunCapabilityStatus,
   UpdateStatus,
@@ -111,6 +112,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
       IPC_INVOKE_CHANNELS.getServerDetails,
       serverId,
     ) as Promise<ServerDetails | null>,
+  setServerVia: (serverId: string, viaId: string | null) =>
+    ipcRenderer.invoke(
+      IPC_INVOKE_CHANNELS.setServerVia,
+      serverId,
+      viaId,
+    ) as Promise<ServerChainView>,
   getConnectionMode: () =>
     ipcRenderer.invoke(
       IPC_INVOKE_CHANNELS.getConnectionMode,

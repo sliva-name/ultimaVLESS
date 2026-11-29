@@ -139,4 +139,6 @@ export const es: ErrorPhrases = {
     'La dirección de la suscripción es demasiado larga (máximo $<max> caracteres)',
   manualLinksTooLarge:
     'Hay demasiado texto en los enlaces (máximo $<max> caracteres)',
+  chainViaMissing:
+    'El servidor a través del que se conecta este ya no está en la lista. Elige otro, o «Directamente», en sus detalles.',
 };
