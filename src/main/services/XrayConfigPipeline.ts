@@ -1517,6 +1517,17 @@ export class XrayConfigPipeline {
       // the mux client. Disable mux entirely for Vision outbounds.
       return { enabled: false };
     }
+    if (transport === 'xdrive') {
+      // XDRIVE carries every connection over Mux.Cool and Xray rejects it
+      // without; upstream main turns Mux on for it by itself (c5ccb356a).
+      return {
+        enabled: true,
+        concurrency: perf.muxConcurrency,
+        xudpConcurrency: perf.xudpConcurrency,
+        xudpProxyUDP443:
+          perf.xudpProxyUDP443 === 'skip' ? 'reject' : perf.xudpProxyUDP443,
+      };
+    }
     return {
       enabled: options.forceMux === true ? true : perf.muxEnabled,
       concurrency: perf.muxConcurrency,

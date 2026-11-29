@@ -51,6 +51,8 @@ export type ServerTransport =
   | 'splithttp'
   | 'httpupgrade'
   | 'hysteria'
+  /** JSON configs only: storage-backed, no share-link format. */
+  | 'xdrive'
   /**
    * Legacy transports. Bundled Xray rejects them; the compiler keeps them in the
    * type only to surface a precise error for persisted/imported servers.

@@ -21,6 +21,7 @@ const TRANSPORT_NAMES: Record<string, string> = {
   quic: 'QUIC',
   http: 'HTTP/2',
   h2: 'HTTP/2',
+  xdrive: 'XDRIVE',
 };
 
 /** "VLESS · REALITY", "Trojan · TLS", "VLESS · XHTTP", "Shadowsocks". */
