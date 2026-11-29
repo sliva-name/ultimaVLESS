@@ -1,5 +1,5 @@
 /** Bundled Xray-core release (see scripts/prepare-xray-assets.mjs). */
-export const BUNDLED_XRAY_VERSION = 'v26.10.31';
+export const BUNDLED_XRAY_VERSION = 'v26.11.9';
 
 /** Interface languages, in the order the language pickers list them. */
 export const SUPPORTED_LANGUAGES = [
