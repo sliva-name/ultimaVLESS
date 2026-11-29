@@ -2,11 +2,21 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   REMOTE_DNS_PRESET_SERVERS,
+  VALID_REMOTE_DNS_TRANSPORTS,
   type RemoteDnsPreset,
+  type RemoteDnsTransport,
   type TunDnsQueryStrategy,
 } from '@/shared/types';
 import type { NetworkSettings } from '@/renderer/hooks/useNetworkSettings';
-import { Panel, RadioRows, TextField } from '@/renderer/components/ui';
+import { REMOTE_DNS_TRANSPORT_LABEL_KEYS } from '@/renderer/settingsModel';
+import {
+  Panel,
+  RadioRows,
+  Row,
+  RowGroup,
+  TextField,
+  Toggle,
+} from '@/renderer/components/ui';
 import { DraftPage, useSettingsLock } from './DraftPage';
 
 /** «DNS»: remote resolvers and the TUN query strategy. */
@@ -116,6 +126,23 @@ export const DnsPage: React.FC<{ net: NetworkSettings }> = ({ net }) => {
       </Panel>
 
       <Panel
+        title={t('settings.network.remoteDnsTransport')}
+        desc={t('settings.network.remoteDnsTransportHint')}
+        locked={locked}
+      >
+        <RadioRows<RemoteDnsTransport>
+          label={t('settings.network.remoteDnsTransport')}
+          value={perfSettings.remoteDnsTransport}
+          onChange={(v) => updatePerfField('remoteDnsTransport', v)}
+          options={VALID_REMOTE_DNS_TRANSPORTS.map((value) => ({
+            value,
+            label: t(REMOTE_DNS_TRANSPORT_LABEL_KEYS[value]),
+            desc: t(`${REMOTE_DNS_TRANSPORT_LABEL_KEYS[value]}Desc`),
+          }))}
+        />
+      </Panel>
+
+      <Panel
         title={t('settings.network.tunDnsQueryStrategy')}
         desc={t('settings.network.tunDnsQueryStrategyHint')}
         locked={locked}
@@ -147,6 +174,19 @@ export const DnsPage: React.FC<{ net: NetworkSettings }> = ({ net }) => {
             },
           ]}
         />
+        <RowGroup>
+          <Row
+            label={t('settings.network.fakeDns')}
+            hint={t('settings.network.fakeDnsHint')}
+            trailing={
+              <Toggle
+                checked={perfSettings.fakeDns}
+                onChange={(v) => updatePerfField('fakeDns', v)}
+                ariaLabel={t('settings.network.fakeDns')}
+              />
+            }
+          />
+        </RowGroup>
       </Panel>
     </DraftPage>
   );

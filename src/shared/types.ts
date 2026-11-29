@@ -261,6 +261,19 @@ export const VALID_REMOTE_DNS_PRESETS: readonly RemoteDnsPreset[] = [
   'quad9',
   'custom',
 ] as const;
+
+/**
+ * How Xray's DNS module asks the remote resolvers, through the proxy: plain
+ * UDP, DNS over TCP (`tcp://`), or DNS over HTTPS (`https://<ip>/dns-query`).
+ * Xray has no DoT, and its DoQ (`quic+local://`) only goes past the tunnel.
+ * @see https://xtls.github.io/config/dns.html
+ */
+export type RemoteDnsTransport = 'udp' | 'tcp' | 'https';
+export const VALID_REMOTE_DNS_TRANSPORTS: readonly RemoteDnsTransport[] = [
+  'udp',
+  'tcp',
+  'https',
+] as const;
 export const VALID_PING_METHODS: readonly PingMethod[] = [
   'tcp',
   'real',
@@ -378,6 +391,14 @@ export interface PerformanceSettings {
    * Hysteria2, mKCP and XHTTP over QUIC. A server's own `noise` mask wins.
    */
   udpNoise: boolean;
+  /** Protocol of the remote resolvers; the TUN adapter keeps their IPs. */
+  remoteDnsTransport: RemoteDnsTransport;
+  /**
+   * TUN only: Xray answers the system's A/AAAA queries with addresses from
+   * 198.18.0.0/15 (and fc00::/18 with IPv6) and maps them back to the domain,
+   * so a connection starts without waiting for the remote resolver.
+   */
+  fakeDns: boolean;
 }
 
 export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
@@ -417,4 +438,7 @@ export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   // Off as in Xray: both cost latency and help only where DPI looks for them.
   tlsFragment: 'off',
   udpNoise: false,
+  remoteDnsTransport: 'udp',
+  // Apps keep fake addresses cached after the VPN goes off.
+  fakeDns: false,
 };

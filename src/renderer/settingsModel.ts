@@ -1,8 +1,19 @@
 import type {
   PerformanceSettings,
+  RemoteDnsTransport,
   TlsFingerprint,
   TlsFragmentMode,
 } from '@/shared/types';
+
+/** Label keys of the DNS protocols; descriptions add `Desc`. */
+export const REMOTE_DNS_TRANSPORT_LABEL_KEYS: Record<
+  RemoteDnsTransport,
+  string
+> = {
+  udp: 'settings.network.remoteDnsTransportUdp',
+  tcp: 'settings.network.remoteDnsTransportTcp',
+  https: 'settings.network.remoteDnsTransportHttps',
+};
 
 /** Label keys of the TLS fragment modes; descriptions add `Desc`. */
 export const TLS_FRAGMENT_LABEL_KEYS: Record<TlsFragmentMode, string> = {

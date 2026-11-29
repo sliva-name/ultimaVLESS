@@ -6,6 +6,8 @@ import {
   VALID_DOMAIN_STRATEGIES,
   VALID_LOG_LEVELS,
   VALID_REMOTE_DNS_PRESETS,
+  VALID_REMOTE_DNS_TRANSPORTS,
+  RemoteDnsTransport,
   VALID_TLS_FINGERPRINTS,
   VALID_TLS_FRAGMENT_MODES,
   VALID_TUN_DNS_QUERY_STRATEGIES,
@@ -129,7 +131,9 @@ export function performanceSettingsEqual(
     left.hysteriaUpMbps === right.hysteriaUpMbps &&
     left.hysteriaDownMbps === right.hysteriaDownMbps &&
     left.tlsFragment === right.tlsFragment &&
-    left.udpNoise === right.udpNoise
+    left.udpNoise === right.udpNoise &&
+    left.remoteDnsTransport === right.remoteDnsTransport &&
+    left.fakeDns === right.fakeDns
   );
 }
 
@@ -232,6 +236,10 @@ export function isUnmodifiedLegacyPerformanceSettings(value: unknown): boolean {
   }
   if ('tlsFragment' in value && value.tlsFragment !== 'off') return false;
   if ('udpNoise' in value && value.udpNoise !== false) return false;
+  if ('remoteDnsTransport' in value && value.remoteDnsTransport !== 'udp') {
+    return false;
+  }
+  if ('fakeDns' in value && value.fakeDns !== false) return false;
   return true;
 }
 
@@ -361,5 +369,14 @@ export function normalizePerformanceSettings(
       typeof value.udpNoise === 'boolean'
         ? value.udpNoise
         : DEFAULT_PERFORMANCE_SETTINGS.udpNoise,
+    remoteDnsTransport: VALID_REMOTE_DNS_TRANSPORTS.includes(
+      value.remoteDnsTransport as RemoteDnsTransport,
+    )
+      ? (value.remoteDnsTransport as RemoteDnsTransport)
+      : DEFAULT_PERFORMANCE_SETTINGS.remoteDnsTransport,
+    fakeDns:
+      typeof value.fakeDns === 'boolean'
+        ? value.fakeDns
+        : DEFAULT_PERFORMANCE_SETTINGS.fakeDns,
   };
 }

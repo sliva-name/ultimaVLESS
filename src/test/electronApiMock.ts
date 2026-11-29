@@ -169,6 +169,8 @@ export function createElectronApiMock(
       hysteriaDownMbps: 0,
       tlsFragment: 'off',
       udpNoise: false,
+      remoteDnsTransport: 'udp',
+      fakeDns: false,
     })),
     setPerformanceSettings: vi.fn(
       async (_settings: PerformanceSettings) => true,
