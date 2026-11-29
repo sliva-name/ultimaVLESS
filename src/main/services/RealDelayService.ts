@@ -97,7 +97,7 @@ export function buildDelayTestConfig(
     },
   });
 
-  cfg.log = { loglevel: 'warning', access: 'none' };
+  cfg.log = { logLevel: 'warning', access: 'none' };
   delete cfg.api;
   delete cfg.stats;
   cfg.inbounds = [

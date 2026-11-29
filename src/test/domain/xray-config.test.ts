@@ -659,7 +659,7 @@ describe('XrayConfigCompiler', () => {
 
   it('coerces removed VMess security and maps stream method alias in raw configs', () => {
     const rawConfig: XrayConfig = {
-      log: { loglevel: 'warning' },
+      log: { logLevel: 'warning' },
       inbounds: [],
       outbounds: [
         {
@@ -1045,7 +1045,7 @@ describe('XrayConfigCompiler', () => {
     const config = XrayConfigCompiler.compile(
       makeServer({
         rawConfig: {
-          log: { loglevel: 'warning' },
+          log: { logLevel: 'warning' },
           version: { max: '99.0.0' },
           inbounds: [],
           outbounds: [

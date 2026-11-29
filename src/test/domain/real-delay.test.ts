@@ -168,7 +168,7 @@ describe('buildDelayTestConfig', () => {
     expect(cfg.api).toBeUndefined();
     expect(cfg.stats).toBeUndefined();
     // No shared log file between parallel instances.
-    expect(cfg.log).toEqual({ loglevel: 'warning', access: 'none' });
+    expect(cfg.log).toEqual({ logLevel: 'warning', access: 'none' });
   });
 });
 

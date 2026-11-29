@@ -248,7 +248,7 @@ export class XrayConfigPipeline {
     logPath: string,
   ): XrayConfig['log'] {
     return {
-      loglevel: perf.logLevel,
+      logLevel: perf.logLevel,
       error: logPath,
       access: perf.logLevel === 'debug' ? logPath : 'none',
       maskAddress: 'full',
