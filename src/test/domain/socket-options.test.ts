@@ -10,7 +10,6 @@ import {
   type VlessConfig,
 } from '@/shared/types';
 import type { XrayConfig } from '@/shared/xray-types';
-import { planAndroidRouting } from '../../../mobile/src/backend/androidConfig';
 
 const UUID = '3c1a510c-3862-4e0f-b007-786b0146fc14';
 const VLESS = parseDirectLinksFromText(
@@ -97,7 +96,9 @@ describe('socket options', () => {
     });
   });
 
-  it('normalizes the settings and Android forces them off', () => {
+  // Android forcing them off is tested in mobile/test/androidConfig.test.ts:
+  // the mobile code needs mobile's own packages (@capacitor/core).
+  it('normalizes the settings', () => {
     expect(
       normalizePerformanceSettings({
         tcpMptcp: 'yes',
@@ -108,14 +109,5 @@ describe('socket options', () => {
     expect(
       normalizePerformanceSettings({ socketMark: 2 ** 40 }).socketMark,
     ).toBe(2147483647);
-    const plan = planAndroidRouting(
-      { ...DEFAULT_PERFORMANCE_SETTINGS, ...SOCKET },
-      'tun',
-    );
-    expect(plan.performanceSettings).toMatchObject({
-      tcpMptcp: false,
-      socketMark: 0,
-      bindInterface: '',
-    });
   });
 });
