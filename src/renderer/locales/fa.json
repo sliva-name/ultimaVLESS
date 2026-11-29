@@ -221,7 +221,8 @@
         "mux": "چندگانه‌سازی (Multiplexing)",
         "udp": "UDP و QUIC",
         "transport": "انتقال و مسیریابی",
-        "fingerprintLogs": "اثرانگشت (Fingerprint) و گزارش‌ها"
+        "fingerprintLogs": "اثرانگشت (Fingerprint) و گزارش‌ها",
+        "antiDpi": "عبور از مسدودسازی"
       },
       "appearance": {
         "title": "ظاهر",
@@ -520,6 +521,15 @@
         "logLevelHint": "میزان پرحرفی هسته Xray. برای عیب‌یابی از «debug» استفاده کنید.",
         "fingerprint": "اثرانگشت TLS",
         "fingerprintHint": "اثرانگشت پیش‌فرض مرورگر برای ضد شناسایی. مقدار هر سرور اولویت دارد.",
+        "tlsFragment": "تکه‌تکه کردن TLS",
+        "tlsFragmentHint": "دست‌دهی TLS را به تکه‌های کوچک تقسیم می‌کند تا DPI نتواند نام سایت را از یک بسته بخواند. برای سرورهای TCP با TLS یا REALITY؛ سروری که تکه‌تکه کردن خودش را دارد همان را نگه می‌دارد. هر اتصال تازه کندتر برقرار می‌شود: حدود ۰٫۲ ثانیه با «معمولی» و ۰٫۵ ثانیه با «قوی».",
+        "tlsFragmentOff": "خاموش",
+        "tlsFragmentStandard": "معمولی",
+        "tlsFragmentStandardDesc": "۱۰۰ تا ۲۰۰ بایت، ۱۰ تا ۲۰ میلی‌ثانیه",
+        "tlsFragmentStrong": "قوی",
+        "tlsFragmentStrongDesc": "۱۰ تا ۳۰ بایت، ۲ تا ۸ میلی‌ثانیه",
+        "udpNoise": "نویز UDP",
+        "udpNoiseHint": "پیش از نخستین بستهٔ واقعی چند بستهٔ تصادفی می‌فرستد، برای Hysteria2، mKCP و XHTTP روی QUIC. جایی که DPI پروتکل QUIC را از نخستین بسته‌اش مسدود می‌کند کمک می‌کند.",
         "blockAds": "مسدود کردن تبلیغات",
         "blockAdsHint": "مسدود کردن دامنه‌های تبلیغاتی شناخته شده از طریق geosite:category-ads-all.",
         "blockBittorrent": "مسدود کردن بیت‌تورنت",

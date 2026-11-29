@@ -229,7 +229,8 @@
         "mux": "Мультиплексирование",
         "udp": "UDP и QUIC",
         "transport": "Транспорт и маршрутизация",
-        "fingerprintLogs": "Отпечаток и логи"
+        "fingerprintLogs": "Отпечаток и логи",
+        "antiDpi": "Обход блокировок"
       },
       "appearance": {
         "title": "Оформление",
@@ -528,6 +529,15 @@
         "logLevelHint": "Детализация логов Xray. Используйте 'debug' для диагностики.",
         "fingerprint": "TLS-отпечаток",
         "fingerprintHint": "Отпечаток браузера по умолчанию для антидетекта. Значение сервера имеет приоритет.",
+        "tlsFragment": "Фрагментация TLS",
+        "tlsFragmentHint": "Делит TLS-рукопожатие на мелкие части, чтобы DPI не прочитал имя сайта из одного пакета. Для серверов по TCP с TLS или REALITY; сервер со своей фрагментацией сохраняет её. Каждое новое подключение устанавливается дольше: примерно на 0,2 с с обычной и на 0,5 с с сильной.",
+        "tlsFragmentOff": "Выключена",
+        "tlsFragmentStandard": "Обычная",
+        "tlsFragmentStandardDesc": "100–200 байт, 10–20 мс",
+        "tlsFragmentStrong": "Сильная",
+        "tlsFragmentStrongDesc": "10–30 байт, 2–8 мс",
+        "udpNoise": "Шум UDP",
+        "udpNoiseHint": "Отправляет несколько случайных пакетов перед первым настоящим — для Hysteria2, mKCP и XHTTP поверх QUIC. Помогает, когда DPI блокирует QUIC по первому пакету.",
         "blockAds": "Блокировка рекламы",
         "blockAdsHint": "Блокировать известные рекламные домены через geosite:category-ads-all.",
         "blockBittorrent": "Блокировка BitTorrent",

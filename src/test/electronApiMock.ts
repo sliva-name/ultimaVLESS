@@ -167,6 +167,8 @@ export function createElectronApiMock(
       pingMethod: 'tcp',
       hysteriaUpMbps: 0,
       hysteriaDownMbps: 0,
+      tlsFragment: 'off',
+      udpNoise: false,
     })),
     setPerformanceSettings: vi.fn(
       async (_settings: PerformanceSettings) => true,

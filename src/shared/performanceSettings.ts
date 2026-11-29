@@ -7,7 +7,9 @@ import {
   VALID_LOG_LEVELS,
   VALID_REMOTE_DNS_PRESETS,
   VALID_TLS_FINGERPRINTS,
+  VALID_TLS_FRAGMENT_MODES,
   VALID_TUN_DNS_QUERY_STRATEGIES,
+  TlsFragmentMode,
   VALID_XUDP_PROXY_UDP_443_VALUES,
   TUN_MTU_MAX,
   TUN_MTU_MIN,
@@ -125,7 +127,9 @@ export function performanceSettingsEqual(
     sameStringList(left.directApps, right.directApps) &&
     left.pingMethod === right.pingMethod &&
     left.hysteriaUpMbps === right.hysteriaUpMbps &&
-    left.hysteriaDownMbps === right.hysteriaDownMbps
+    left.hysteriaDownMbps === right.hysteriaDownMbps &&
+    left.tlsFragment === right.tlsFragment &&
+    left.udpNoise === right.udpNoise
   );
 }
 
@@ -226,6 +230,8 @@ export function isUnmodifiedLegacyPerformanceSettings(value: unknown): boolean {
   for (const key of ['hysteriaUpMbps', 'hysteriaDownMbps']) {
     if (key in value && normalizeHysteriaMbps(value[key]) !== 0) return false;
   }
+  if ('tlsFragment' in value && value.tlsFragment !== 'off') return false;
+  if ('udpNoise' in value && value.udpNoise !== false) return false;
   return true;
 }
 
@@ -346,5 +352,14 @@ export function normalizePerformanceSettings(
     // Missing in settings saved before it existed: not set.
     hysteriaUpMbps: normalizeHysteriaMbps(value.hysteriaUpMbps),
     hysteriaDownMbps: normalizeHysteriaMbps(value.hysteriaDownMbps),
+    tlsFragment: VALID_TLS_FRAGMENT_MODES.includes(
+      value.tlsFragment as TlsFragmentMode,
+    )
+      ? (value.tlsFragment as TlsFragmentMode)
+      : DEFAULT_PERFORMANCE_SETTINGS.tlsFragment,
+    udpNoise:
+      typeof value.udpNoise === 'boolean'
+        ? value.udpNoise
+        : DEFAULT_PERFORMANCE_SETTINGS.udpNoise,
   };
 }

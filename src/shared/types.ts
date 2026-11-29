@@ -242,6 +242,18 @@ export const VALID_TLS_FINGERPRINTS: readonly TlsFingerprint[] = [
   'randomized',
 ] as const;
 
+/**
+ * Splitting the TLS ClientHello (Xray's `fragment` TCP mask) so DPI cannot
+ * read the SNI from one packet: `standard` in chunks of 100–200 bytes 10–20 ms
+ * apart (v2rayN's default), `strong` in 10–30 bytes 2–8 ms apart (Hiddify's).
+ */
+export type TlsFragmentMode = 'off' | 'standard' | 'strong';
+export const VALID_TLS_FRAGMENT_MODES: readonly TlsFragmentMode[] = [
+  'off',
+  'standard',
+  'strong',
+] as const;
+
 export type RemoteDnsPreset = 'cloudflare' | 'google' | 'quad9' | 'custom';
 export const VALID_REMOTE_DNS_PRESETS: readonly RemoteDnsPreset[] = [
   'cloudflare',
@@ -356,6 +368,16 @@ export interface PerformanceSettings {
    */
   hysteriaUpMbps: number;
   hysteriaDownMbps: number;
+  /**
+   * TLS ClientHello split for every server over TCP with TLS or REALITY. A
+   * server's own `fragment` mask (from `fm`) wins.
+   */
+  tlsFragment: TlsFragmentMode;
+  /**
+   * Random UDP packets before the first real one (Xray's `noise` UDP mask), for
+   * Hysteria2, mKCP and XHTTP over QUIC. A server's own `noise` mask wins.
+   */
+  udpNoise: boolean;
 }
 
 export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
@@ -392,4 +414,7 @@ export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   // A speed only this device can measure; without one, servers keep BBR.
   hysteriaUpMbps: 0,
   hysteriaDownMbps: 0,
+  // Off as in Xray: both cost latency and help only where DPI looks for them.
+  tlsFragment: 'off',
+  udpNoise: false,
 };

@@ -45,6 +45,7 @@ import {
   resolveRoutingMode,
 } from './configGenerator/routing';
 import { withHysteriaBandwidth } from './configGenerator/hysteriaBandwidth';
+import { applyAntiDpiMasks } from './configGenerator/antiDpi';
 import { applyStatsApi } from './configGenerator/statsApi';
 import { adoptProxyOutboundTag } from './configGenerator/proxyTag';
 import { applyRemoteDnsSettings, buildDnsObject } from './configGenerator/dns';
@@ -518,6 +519,7 @@ export class XrayConfigPipeline {
       if (outbound.protocol === 'hysteria') {
         this.applyHysteriaBandwidth(outbound.streamSettings, perf);
       }
+      applyAntiDpiMasks(outbound.streamSettings, perf);
       this.applyXhttpMaxConnections(
         outbound.streamSettings,
         perf.xhttpMaxConnections,
@@ -1327,6 +1329,7 @@ export class XrayConfigPipeline {
     if (finalmask) {
       streamSettings.finalmask = finalmask;
     }
+    applyAntiDpiMasks(streamSettings as MutableStreamSettings, perf);
 
     const hasVisionFlow =
       protocol === 'vless' && !!(config.flow && config.flow.trim() !== '');

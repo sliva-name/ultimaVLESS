@@ -6,6 +6,7 @@ import {
   type DomainStrategy,
   type LogLevel,
   type TlsFingerprint,
+  type TlsFragmentMode,
   type XudpProxyUDP443,
 } from '@/shared/types';
 import type { useNetworkSettings } from '@/renderer/hooks/useNetworkSettings';
@@ -14,6 +15,7 @@ import {
   DOMAIN_STRATEGY_OPTIONS,
   FINGERPRINT_OPTIONS,
   LOG_LEVEL_OPTIONS,
+  tlsFragmentOptions,
   udp443Options,
 } from './options';
 import {
@@ -120,6 +122,30 @@ export const CorePage: React.FC<{ net: NetworkSettings; locked: boolean }> = ({
               onChange={(value) => update(key, value)}
             />
           ))}
+        </RowGroup>
+      </Panel>
+
+      <Panel
+        title={t('pages.core.antiDpi')}
+        note={t('mobile.settings.nextConnection')}
+        locked={locked}
+      >
+        <RowGroup>
+          <SelectRow
+            label={t('settings.network.tlsFragment')}
+            hint={t('settings.network.tlsFragmentHint')}
+            value={settings.tlsFragment}
+            options={tlsFragmentOptions(t)}
+            onChange={(value) =>
+              update('tlsFragment', value as TlsFragmentMode)
+            }
+          />
+          <SwitchRow
+            label={t('settings.network.udpNoise')}
+            hint={t('settings.network.udpNoiseHint')}
+            checked={settings.udpNoise}
+            onChange={(value) => update('udpNoise', value)}
+          />
         </RowGroup>
       </Panel>
 

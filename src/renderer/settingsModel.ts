@@ -1,4 +1,15 @@
-import type { PerformanceSettings, TlsFingerprint } from '@/shared/types';
+import type {
+  PerformanceSettings,
+  TlsFingerprint,
+  TlsFragmentMode,
+} from '@/shared/types';
+
+/** Label keys of the TLS fragment modes; descriptions add `Desc`. */
+export const TLS_FRAGMENT_LABEL_KEYS: Record<TlsFragmentMode, string> = {
+  off: 'settings.network.tlsFragmentOff',
+  standard: 'settings.network.tlsFragmentStandard',
+  strong: 'settings.network.tlsFragmentStrong',
+};
 
 /** Display names of the TLS fingerprints. */
 export const FINGERPRINT_LABELS: Record<TlsFingerprint, string> = {
@@ -29,6 +40,8 @@ export const CORE_FIELDS = [
   'domainStrategy',
   'fingerprint',
   'logLevel',
+  'tlsFragment',
+  'udpNoise',
 ] as const satisfies readonly (keyof PerformanceSettings)[];
 
 /** Fields edited together, counted as one change. */

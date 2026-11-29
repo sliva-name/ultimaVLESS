@@ -221,7 +221,8 @@
         "mux": "Çoğullama (Multiplexing)",
         "udp": "UDP ve QUIC",
         "transport": "Taşıma ve yönlendirme",
-        "fingerprintLogs": "Parmak izi ve günlükler"
+        "fingerprintLogs": "Parmak izi ve günlükler",
+        "antiDpi": "Engelleri aşma"
       },
       "appearance": {
         "title": "Görünüm",
@@ -520,6 +521,15 @@
         "logLevelHint": "Xray çekirdeği ayrıntı düzeyi. Sorun giderme için 'debug' kullanın.",
         "fingerprint": "TLS parmak izi",
         "fingerprintHint": "Algılamayı önlemek için varsayılan tarayıcı parmak izi. Sunucu başına değer önceliklidir.",
+        "tlsFragment": "TLS parçalama",
+        "tlsFragmentHint": "TLS el sıkışmasını küçük parçalara böler, böylece DPI site adını tek bir paketten okuyamaz. TLS veya REALITY ile TCP üzerinden çalışan sunucular için; kendi parçalamasını belirten sunucu onu korur. Her yeni bağlantı daha geç kurulur: Normal ile yaklaşık 0,2 sn, Güçlü ile 0,5 sn.",
+        "tlsFragmentOff": "Kapalı",
+        "tlsFragmentStandard": "Normal",
+        "tlsFragmentStandardDesc": "100–200 bayt, 10–20 ms",
+        "tlsFragmentStrong": "Güçlü",
+        "tlsFragmentStrongDesc": "10–30 bayt, 2–8 ms",
+        "udpNoise": "UDP gürültüsü",
+        "udpNoiseHint": "İlk gerçek paketten önce birkaç rastgele paket gönderir; Hysteria2, mKCP ve QUIC üzerinden XHTTP için. DPI'ın QUIC'i ilk paketinden engellediği yerlerde işe yarar.",
         "blockAds": "Reklamları engelle",
         "blockAdsHint": "geosite:category-ads-all aracılığıyla bilinen reklam alan adlarını engelleyin.",
         "blockBittorrent": "BitTorrent'i engelle",

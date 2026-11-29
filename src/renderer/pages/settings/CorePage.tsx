@@ -4,6 +4,7 @@ import {
   DEFAULT_PERFORMANCE_SETTINGS,
   TUN_MTU_MAX,
   TUN_MTU_MIN,
+  VALID_TLS_FRAGMENT_MODES,
   type DomainStrategy,
   type LogLevel,
   type PerformanceSettings,
@@ -11,7 +12,11 @@ import {
   type XudpProxyUDP443,
 } from '@/shared/types';
 import type { NetworkSettings } from '@/renderer/hooks/useNetworkSettings';
-import { CORE_FIELDS, FINGERPRINT_LABELS } from '@/renderer/settingsModel';
+import {
+  CORE_FIELDS,
+  FINGERPRINT_LABELS,
+  TLS_FRAGMENT_LABEL_KEYS,
+} from '@/renderer/settingsModel';
 import {
   Button,
   MbpsField,
@@ -161,6 +166,28 @@ export const CorePage: React.FC<{ net: NetworkSettings }> = ({ net }) => {
         <RowGroup>
           {mbps('hysteriaUpMbps')}
           {mbps('hysteriaDownMbps')}
+        </RowGroup>
+      </Panel>
+
+      <Panel
+        title={t('pages.core.antiDpi')}
+        note={t('pages.nextConnection')}
+        locked={locked}
+      >
+        <RowGroup>
+          {select(
+            'tlsFragment',
+            'tlsFragment',
+            VALID_TLS_FRAGMENT_MODES.map((value) => ({
+              value,
+              label: t(TLS_FRAGMENT_LABEL_KEYS[value]),
+              description:
+                value === 'off'
+                  ? undefined
+                  : t(`${TLS_FRAGMENT_LABEL_KEYS[value]}Desc`),
+            })),
+          )}
+          {toggle('udpNoise', 'udpNoise')}
         </RowGroup>
       </Panel>
 

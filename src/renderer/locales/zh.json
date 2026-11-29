@@ -217,7 +217,8 @@
         "mux": "多路复用",
         "udp": "UDP 和 QUIC",
         "transport": "传输和路由",
-        "fingerprintLogs": "指纹和日志"
+        "fingerprintLogs": "指纹和日志",
+        "antiDpi": "绕过封锁"
       },
       "appearance": {
         "title": "外观",
@@ -516,6 +517,15 @@
         "logLevelHint": "Xray 核心详细程度。使用“debug”进行故障排除。",
         "fingerprint": "TLS 指纹",
         "fingerprintHint": "用于反检测的默认浏览器指纹。每个服务器的值优先。",
+        "tlsFragment": "TLS 分片",
+        "tlsFragmentHint": "把 TLS 握手拆成小块，使 DPI 无法从单个数据包读出网站名称。适用于通过 TCP 并使用 TLS 或 REALITY 的服务器；自带分片设置的服务器保留自己的设置。每个新连接建立得更慢：标准约 0.2 秒，强约 0.5 秒。",
+        "tlsFragmentOff": "关闭",
+        "tlsFragmentStandard": "标准",
+        "tlsFragmentStandardDesc": "100–200 字节，10–20 毫秒",
+        "tlsFragmentStrong": "强",
+        "tlsFragmentStrongDesc": "10–30 字节，2–8 毫秒",
+        "udpNoise": "UDP 噪声",
+        "udpNoiseHint": "在第一个真实数据包之前发送几个随机数据包，适用于 Hysteria2、mKCP 和基于 QUIC 的 XHTTP。在 DPI 依据首个数据包封锁 QUIC 的地方有帮助。",
         "blockAds": "拦截广告",
         "blockAdsHint": "通过 geosite:category-ads-all 拦截已知的广告域名。",
         "blockBittorrent": "拦截 BitTorrent",

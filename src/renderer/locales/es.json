@@ -225,7 +225,8 @@
         "mux": "Multiplexación",
         "udp": "UDP y QUIC",
         "transport": "Transporte y enrutamiento",
-        "fingerprintLogs": "Huella digital y registros"
+        "fingerprintLogs": "Huella digital y registros",
+        "antiDpi": "Evitar bloqueos"
       },
       "appearance": {
         "title": "Apariencia",
@@ -524,6 +525,15 @@
         "logLevelHint": "Verbosidad del núcleo Xray. Usa \"debug\" para solucionar problemas.",
         "fingerprint": "Huella digital TLS",
         "fingerprintHint": "Huella digital del navegador predeterminada para la antidetección. El valor por servidor tiene prioridad.",
+        "tlsFragment": "Fragmentación TLS",
+        "tlsFragmentHint": "Divide el saludo TLS en trozos pequeños para que el DPI no lea el nombre del sitio en un solo paquete. Para servidores por TCP con TLS o REALITY; un servidor con su propia fragmentación la conserva. Cada conexión nueva tarda más: unos 0,2 s con Normal y 0,5 s con Fuerte.",
+        "tlsFragmentOff": "Desactivada",
+        "tlsFragmentStandard": "Normal",
+        "tlsFragmentStandardDesc": "100–200 bytes, 10–20 ms",
+        "tlsFragmentStrong": "Fuerte",
+        "tlsFragmentStrongDesc": "10–30 bytes, 2–8 ms",
+        "udpNoise": "Ruido UDP",
+        "udpNoiseHint": "Envía unos paquetes aleatorios antes del primero real, para Hysteria2, mKCP y XHTTP sobre QUIC. Ayuda donde el DPI bloquea QUIC por su primer paquete.",
         "blockAds": "Bloquear anuncios",
         "blockAdsHint": "Bloquear dominios de anuncios conocidos a través de geosite:category-ads-all.",
         "blockBittorrent": "Bloquear BitTorrent",

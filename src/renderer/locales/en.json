@@ -221,7 +221,8 @@
         "mux": "Multiplexing",
         "udp": "UDP and QUIC",
         "transport": "Transport and routing",
-        "fingerprintLogs": "Fingerprint and logs"
+        "fingerprintLogs": "Fingerprint and logs",
+        "antiDpi": "Getting past blocking"
       },
       "appearance": {
         "title": "Appearance",
@@ -520,6 +521,15 @@
         "logLevelHint": "Xray core verbosity. Use 'debug' for troubleshooting.",
         "fingerprint": "TLS fingerprint",
         "fingerprintHint": "Default browser fingerprint for anti-detection. Per-server value takes priority.",
+        "tlsFragment": "TLS fragmentation",
+        "tlsFragmentHint": "Splits the TLS handshake into small pieces so DPI cannot read the site name from one packet. For servers over TCP with TLS or REALITY; a server that sets its own fragmentation keeps it. Each new connection takes longer: about 0.2 s with Standard, 0.5 s with Strong.",
+        "tlsFragmentOff": "Off",
+        "tlsFragmentStandard": "Standard",
+        "tlsFragmentStandardDesc": "100–200 bytes, 10–20 ms",
+        "tlsFragmentStrong": "Strong",
+        "tlsFragmentStrongDesc": "10–30 bytes, 2–8 ms",
+        "udpNoise": "UDP noise",
+        "udpNoiseHint": "Sends a few random packets before the first real one, for Hysteria2, mKCP and XHTTP over QUIC. Helps where DPI blocks QUIC by its first packet.",
         "blockAds": "Block ads",
         "blockAdsHint": "Block known ad domains via geosite:category-ads-all.",
         "blockBittorrent": "Block BitTorrent",
