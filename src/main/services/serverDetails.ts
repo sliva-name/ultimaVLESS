@@ -1,6 +1,7 @@
 import type { PerformanceSettings, VlessConfig } from '@/shared/types';
 import {
   PROTOCOL_NAMES,
+  PROTOCOLS_WITHOUT_TRANSPORT,
   type ServerDetailField,
   type ServerDetailKey,
   type ServerDetails,
@@ -72,6 +73,8 @@ export function buildServerDetails(
     }
     add('mtu', server.wgMtu);
   } else {
+    // Half of the proxy's login, so masked like the password.
+    add('username', server.username, true);
     add('userId', server.userId, true);
     add('password', server.password, true);
     add('method', server.method);
@@ -80,7 +83,7 @@ export function buildServerDetails(
       protocol === 'vmess' ? server.vmessSecurity : server.encryption,
     );
     add('flow', server.flow);
-    if (protocol !== 'shadowsocks' && protocol !== 'hysteria') {
+    if (!PROTOCOLS_WITHOUT_TRANSPORT.has(protocol)) {
       add('transport', server.type ?? 'tcp');
     }
     add('security', server.security);

@@ -1,15 +1,8 @@
+import { isServerProtocol } from '@/shared/types';
+
 type Node = Record<string, unknown>;
 
 export const PROXY_TAG = 'proxy';
-
-const TUNNEL_PROTOCOLS = new Set([
-  'vless',
-  'vmess',
-  'trojan',
-  'shadowsocks',
-  'hysteria',
-  'wireguard',
-]);
 
 function asNode(value: unknown): Node | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -26,7 +19,7 @@ export function findRawProxyOutbound(outbounds: unknown): Node | undefined {
   const nodes = outbounds.map(asNode).filter((node): node is Node => !!node);
   return (
     nodes.find((node) => node.tag === PROXY_TAG) ??
-    nodes.find((node) => TUNNEL_PROTOCOLS.has(String(node.protocol)))
+    nodes.find((node) => isServerProtocol(node.protocol))
   );
 }
 

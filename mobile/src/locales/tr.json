@@ -93,7 +93,7 @@
       },
       "empty": {
         "title": "Henüz sunucu yok",
-        "body": "Bağlantısıyla bir abonelik ekleyin veya vless://, trojan://, ss:// bağlantılarını yapıştırın — diğer metinler atılır.",
+        "body": "Bağlantısıyla bir abonelik ekleyin veya vless://, vmess://, trojan://, ss://, hy2://, wireguard://, socks:// bağlantılarını yapıştırın — diğer metinler atılır.",
         "pasteLinks": "Bağlantıları yapıştır"
       },
       "home": {

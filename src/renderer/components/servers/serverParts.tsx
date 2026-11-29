@@ -3,7 +3,10 @@ import clsx from 'clsx';
 import { Clock, Globe, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { VlessConfig } from '@/shared/types';
-import { PROTOCOL_NAMES } from '@/shared/views/serverDetails';
+import {
+  PROTOCOL_NAMES,
+  PROTOCOLS_WITHOUT_TRANSPORT,
+} from '@/shared/views/serverDetails';
 import { CountryFlag, hasCountryFlag } from '@/renderer/components/CountryFlag';
 
 const TRANSPORT_NAMES: Record<string, string> = {
@@ -26,13 +29,7 @@ export function describeServer(
 ): string {
   const protocol = server.protocol ?? 'vless';
   const name = PROTOCOL_NAMES[protocol] ?? String(protocol).toUpperCase();
-  if (
-    protocol === 'shadowsocks' ||
-    protocol === 'hysteria' ||
-    protocol === 'wireguard'
-  ) {
-    return name;
-  }
+  if (PROTOCOLS_WITHOUT_TRANSPORT.has(protocol)) return name;
   const transport = server.type ? TRANSPORT_NAMES[server.type] : undefined;
   const detail =
     transport ??

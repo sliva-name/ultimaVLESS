@@ -3,7 +3,9 @@ import type { RuntimePorts } from '@/shared/constants';
 import {
   ConnectionMode,
   DEFAULT_PERFORMANCE_SETTINGS,
+  isServerProtocol,
   PerformanceSettings,
+  SERVER_PROTOCOLS,
   VlessConfig,
 } from '@/shared/types';
 import {
@@ -71,7 +73,23 @@ type MutableOutbound = MutableConfigNode & {
 };
 
 type StructuredOutboundProtocol =
-  'vless' | 'vmess' | 'trojan' | 'shadowsocks' | 'hysteria' | 'wireguard';
+  | 'vless'
+  | 'vmess'
+  | 'trojan'
+  | 'shadowsocks'
+  | 'hysteria'
+  | 'wireguard'
+  | 'socks'
+  | 'http';
+
+/** SOCKS and HTTP proxies: no transport, TLS or Mux of their own. */
+type PlainProxyProtocol = Extract<StructuredOutboundProtocol, 'socks' | 'http'>;
+
+/** Protocols built with streamSettings: a transport, TLS/REALITY and Mux. */
+type StreamOutboundProtocol = Exclude<
+  StructuredOutboundProtocol,
+  'wireguard' | PlainProxyProtocol
+>;
 
 function bundledVersionMin(): string {
   return BUNDLED_XRAY_VERSION.replace(/^v/i, '');
@@ -412,9 +430,9 @@ export class XrayConfigPipeline {
       const protocol = outbound.protocol;
       if (tag === 'proxy') {
         hasProxy = true;
-        if (!this.isTunableProxyProtocol(protocol)) {
+        if (!isServerProtocol(protocol)) {
           throw new Error(
-            `Raw config outbound tag "proxy" must use a tunnel protocol (vless, vmess, trojan, shadowsocks, hysteria, or wireguard), got ${String(protocol ?? 'unknown')}.`,
+            `Raw config outbound tag "proxy" must use a tunnel protocol (${SERVER_PROTOCOLS.join(', ')}), got ${String(protocol ?? 'unknown')}.`,
           );
         }
       }
@@ -944,6 +962,12 @@ export class XrayConfigPipeline {
     if (config.protocol === 'vmess') return 'vmess';
     if (config.protocol === 'hysteria') return 'hysteria';
     if (config.protocol === 'wireguard') return 'wireguard';
+    if (config.protocol === 'socks') return 'socks';
+    if (config.protocol === 'http') return 'http';
+    if (config.protocol === 'masque') {
+      // MASQUE servers come with their own JSON config (rawConfig).
+      throw new Error('MASQUE servers need their JSON config.');
+    }
     return 'vless';
   }
 
@@ -1035,7 +1059,9 @@ export class XrayConfigPipeline {
     const outbound =
       protocol === 'wireguard'
         ? this.buildWireGuardOutbound(config)
-        : this.buildStreamOutbound(config, protocol, perf);
+        : protocol === 'socks' || protocol === 'http'
+          ? this.buildPlainProxyOutbound(config, protocol, perf)
+          : this.buildStreamOutbound(config, protocol, perf);
 
     const inbounds: XrayInbound[] = [
       ...createLocalProxyInbounds(perf.sniffingRouteOnly, options.ports),
@@ -1118,9 +1144,37 @@ export class XrayConfigPipeline {
     return outbound;
   }
 
+  /**
+   * A SOCKS5 or HTTP proxy, as Xray's flat outbound settings write it. The
+   * traffic itself is not encrypted on the way to the proxy, and its server
+   * does not speak Mux.Cool, so no Mux.
+   * @see https://xtls.github.io/config/outbounds/socks.html
+   * @see https://xtls.github.io/config/outbounds/http.html
+   */
+  private static buildPlainProxyOutbound(
+    config: VlessConfig,
+    protocol: PlainProxyProtocol,
+    perf: PerformanceSettings,
+  ): XrayOutbound {
+    const settings: Record<string, unknown> = {
+      address: config.address,
+      port: config.port,
+    };
+    if (config.username) {
+      settings.user = config.username;
+      settings.pass = config.password || '';
+    }
+    return {
+      protocol,
+      settings,
+      streamSettings: { sockopt: { tcpFastOpen: perf.tcpFastOpen } },
+      tag: 'proxy',
+    };
+  }
+
   private static buildStreamOutbound(
     config: VlessConfig,
-    protocol: Exclude<StructuredOutboundProtocol, 'wireguard'>,
+    protocol: StreamOutboundProtocol,
     perf: PerformanceSettings,
   ): XrayOutbound {
     const transport =
@@ -1335,7 +1389,7 @@ export class XrayConfigPipeline {
 
   private static buildOutboundSettings(
     config: VlessConfig,
-    protocol: Exclude<StructuredOutboundProtocol, 'wireguard'>,
+    protocol: StreamOutboundProtocol,
     hasVisionFlow: boolean,
   ): Record<string, unknown> {
     if (protocol === 'hysteria') {

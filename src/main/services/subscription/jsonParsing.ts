@@ -1,4 +1,4 @@
-import { VlessConfig, WireGuardPeer } from '@/shared/types';
+import { isServerProtocol, VlessConfig, WireGuardPeer } from '@/shared/types';
 import {
   createHashedIdentityToken,
   createStableServerId,
@@ -44,14 +44,12 @@ function asNumberArray(value: unknown): number[] | undefined {
   return items.length > 0 ? items : undefined;
 }
 
-const PROXY_PROTOCOLS = [
-  'vless',
-  'vmess',
-  'trojan',
-  'shadowsocks',
-  'hysteria',
-  'wireguard',
-] as const;
+/** Id prefix of servers told apart by a login (SOCKS, HTTP, MASQUE). */
+const LOGIN_TOKEN_PREFIX: Record<string, string> = {
+  socks: 'sk',
+  http: 'hp',
+  masque: 'mq',
+};
 
 function parseEndpointHostPort(endpoint: string): {
   address: string;
@@ -136,6 +134,9 @@ export function parseJsonConfigs(configs: unknown[]): VlessConfig[] {
       let wgReserved: number[] | undefined;
       let wgNoKernelTun: boolean | undefined;
       let wgDomainStrategy: string | undefined;
+      // SOCKS/HTTP login, and MASQUE's HTTP one from masqueSettings.
+      let proxyUser = '';
+      let proxyPass = '';
 
       const settings = asRecord(outbound.settings);
       const vnext = asArray(settings?.vnext);
@@ -193,6 +194,33 @@ export function parseJsonConfigs(configs: unknown[]): VlessConfig[] {
       if (protocol === 'hysteria' && settings) {
         address = asString(settings.address) || address;
         port = asNumber(settings.port) || port;
+      }
+
+      // Flat `address`/`user`/`pass`, or the older `servers[0].users[0]`.
+      if ((protocol === 'socks' || protocol === 'http') && settings) {
+        const server = asRecord(asArray(settings.servers)[0]);
+        if (server) {
+          const user = asRecord(asArray(server.users)[0]);
+          address = asString(server.address);
+          port = asNumber(server.port);
+          proxyUser = asString(user?.user);
+          proxyPass = asString(user?.pass);
+        } else {
+          address = asString(settings.address);
+          port = asNumber(settings.port);
+          proxyUser = asString(settings.user);
+          proxyPass = asString(settings.pass);
+        }
+      }
+
+      if (protocol === 'masque' && settings) {
+        address = asString(settings.address) || address;
+        port = asNumber(settings.port) || port;
+        const masqueSettings = asRecord(
+          asRecord(outbound.streamSettings)?.masqueSettings,
+        );
+        proxyUser = asString(masqueSettings?.user);
+        proxyPass = asString(masqueSettings?.pass);
       }
 
       if (protocol === 'wireguard' && settings) {
@@ -352,7 +380,14 @@ export function parseJsonConfigs(configs: unknown[]): VlessConfig[] {
               ? createHashedIdentityToken('hy2', hysteriaAuth, address, port)
               : wgSecretKey
                 ? createHashedIdentityToken('wg', wgSecretKey, address, port)
-                : userUUID || 'user';
+                : proxyUser || proxyPass
+                  ? createHashedIdentityToken(
+                      LOGIN_TOKEN_PREFIX[protocol] ?? 'px',
+                      `${proxyUser}:${proxyPass}`,
+                      address,
+                      port,
+                    )
+                  : userUUID || 'user';
       const stableId = createStableServerId(idToken, address, port, [
         network,
         security,
@@ -376,10 +411,8 @@ export function parseJsonConfigs(configs: unknown[]): VlessConfig[] {
         wgSecretKey,
       ]);
 
-      const outboundProtocol = (PROXY_PROTOCOLS as readonly string[]).includes(
-        protocol,
-      )
-        ? (protocol as VlessConfig['protocol'])
+      const outboundProtocol = isServerProtocol(protocol)
+        ? protocol
         : undefined;
 
       results.push({
@@ -399,7 +432,9 @@ export function parseJsonConfigs(configs: unknown[]): VlessConfig[] {
           trojanPasswordToken ||
           shadowsocksPasswordToken ||
           hysteriaAuth ||
+          proxyPass ||
           undefined,
+        username: proxyUser || undefined,
         method: shadowsocksMethod || undefined,
         flow,
         encryption,

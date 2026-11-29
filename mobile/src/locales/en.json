@@ -93,7 +93,7 @@
       },
       "empty": {
         "title": "No servers yet",
-        "body": "Add a subscription by its link or paste vless://, trojan://, ss:// links — any other text is dropped.",
+        "body": "Add a subscription by its link or paste vless://, vmess://, trojan://, ss://, hy2://, wireguard://, socks:// links — any other text is dropped.",
         "pasteLinks": "Paste links"
       },
       "home": {

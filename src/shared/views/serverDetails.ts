@@ -11,12 +11,26 @@ export const PROTOCOL_NAMES: Record<string, string> = {
   shadowsocks: 'Shadowsocks',
   hysteria: 'Hysteria',
   wireguard: 'WireGuard',
+  socks: 'SOCKS',
+  http: 'HTTP',
+  masque: 'MASQUE',
 };
+
+/** Protocols whose own transport the UI does not name ("SOCKS", not "SOCKS · TCP"). */
+export const PROTOCOLS_WITHOUT_TRANSPORT: ReadonlySet<string> = new Set([
+  'shadowsocks',
+  'hysteria',
+  'wireguard',
+  'socks',
+  'http',
+  'masque',
+]);
 
 export type ServerDetailKey =
   | 'protocol'
   | 'address'
   | 'port'
+  | 'username'
   | 'userId'
   | 'password'
   | 'method'
