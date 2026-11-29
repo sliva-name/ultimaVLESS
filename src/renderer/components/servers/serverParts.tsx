@@ -21,6 +21,7 @@ const TRANSPORT_NAMES: Record<string, string> = {
   quic: 'QUIC',
   http: 'HTTP/2',
   h2: 'HTTP/2',
+  xdrive: 'XDRIVE',
 };
 
 /** "VLESS · REALITY", "Trojan · TLS", "VLESS · XHTTP", "Shadowsocks". */
@@ -29,6 +30,7 @@ export function describeServer(
 ): string {
   const protocol = server.protocol ?? 'vless';
   const name = PROTOCOL_NAMES[protocol] ?? String(protocol).toUpperCase();
+  if (protocol === 'http' && server.security === 'tls') return 'HTTPS';
   if (PROTOCOLS_WITHOUT_TRANSPORT.has(protocol)) return name;
   const transport = server.type ? TRANSPORT_NAMES[server.type] : undefined;
   const detail =

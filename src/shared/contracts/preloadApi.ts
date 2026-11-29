@@ -19,7 +19,10 @@ import type {
   TunCapabilityStatus,
 } from '@/shared/views/monitorStatus';
 import type { UpdateStatus } from '@/shared/views/update';
-import type { ServerDetails } from '@/shared/views/serverDetails';
+import type {
+  ServerChainView,
+  ServerDetails,
+} from '@/shared/views/serverDetails';
 import type {
   CloseConflictingAppResult,
   ConflictingAppsScan,
@@ -62,6 +65,11 @@ export interface IElectronAPI {
   setSelectedServerId: (serverId: string | null) => Promise<boolean>;
   /** One server's parameters and link, credentials included; null if gone. */
   getServerDetails: (serverId: string) => Promise<ServerDetails | null>;
+  /** Sets the server `serverId` is reached through; null: directly. */
+  setServerVia: (
+    serverId: string,
+    viaId: string | null,
+  ) => Promise<ServerChainView>;
   getConnectionMode: () => Promise<ConnectionMode>;
   setConnectionMode: (mode: ConnectionMode) => Promise<boolean>;
   getTunCapabilityStatus: () => Promise<TunCapabilityStatus>;

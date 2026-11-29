@@ -3,6 +3,9 @@ import { Check, Copy, Eye, EyeOff, Pencil } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Subscription, VlessConfig } from '@/shared/types';
 import {
+  CHAIN_DIRECT,
+  chainChoices,
+  chainHint,
   describeServerSource,
   MASK,
   maskShareLink,
@@ -11,7 +14,7 @@ import {
 } from '@/renderer/hooks/useServerDetails';
 import { UltimaCore } from '../native/UltimaCore';
 import { BottomSheet } from './BottomSheet';
-import { ErrorText, Foot } from './settings/kit';
+import { ErrorText, Foot, Row, SelectRow } from './settings/kit';
 
 /** A share link grants access: keep it out of the copy preview. */
 const copySensitive: ClipboardWriter = (text) =>
@@ -142,6 +145,35 @@ const DetailsBody: React.FC<{
           })}
         </dl>
       </section>
+
+      {details.chain && (
+        <section className="flex flex-col">
+          {details.chain.blocked || view.chainSaving ? (
+            <Row
+              label={t('serverDetails.chain.title')}
+              value={
+                chainChoices(details.chain, t).find(
+                  (choice) =>
+                    choice.value === (details.chain?.viaId ?? CHAIN_DIRECT),
+                )?.label
+              }
+              hint={chainHint(details.chain, t)}
+              disabled
+            />
+          ) : (
+            <SelectRow
+              label={t('serverDetails.chain.title')}
+              hint={chainHint(details.chain, t)}
+              value={details.chain.viaId ?? CHAIN_DIRECT}
+              options={chainChoices(details.chain, t)}
+              onChange={(choice) => void view.setVia(choice)}
+            />
+          )}
+          {view.chainFailed && (
+            <ErrorText>{t('serverDetails.chain.failed')}</ErrorText>
+          )}
+        </section>
+      )}
 
       <section className="flex flex-col gap-2.5">
         <h3 className="m-0 text-[13px] leading-[18px] font-semibold text-fg2">

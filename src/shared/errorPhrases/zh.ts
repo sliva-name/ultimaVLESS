@@ -110,4 +110,6 @@ export const zh: ErrorPhrases = {
   subscriptionNameTooLong: '订阅名称过长（最多 $<max> 个字符）',
   subscriptionUrlTooLong: '订阅地址过长（最多 $<max> 个字符）',
   manualLinksTooLarge: '链接文本过多（最多 $<max> 个字符）',
+  chainViaMissing:
+    '此服务器所经由的服务器已不在列表中。请在其详情中选择其他服务器或“直接连接”。',
 };

@@ -237,7 +237,8 @@ export type XrayConfig = {
   outbounds?: XrayOutbound[];
   stats?: Record<string, unknown>;
   reverse?: Record<string, unknown>;
-  fakedns?: Record<string, unknown>;
+  /** One FakeDNS pool, or one per IP version. */
+  fakedns?: Record<string, unknown> | Array<Record<string, unknown>>;
   /** Minimum/maximum client core version allowed to run this config. */
   version?: XrayVersionConstraint;
 };

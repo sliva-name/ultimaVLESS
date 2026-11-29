@@ -156,6 +156,8 @@ export const ERROR_PATTERNS = {
     /Subscription URL is too long \(max (?<max>\d+) characters\)/g,
   manualLinksTooLarge:
     /Manual links payload is too large \(max (?<max>\d+) characters\)/g,
+  chainViaMissing:
+    /The server this one connects through is no longer in the list\. Choose another one, or "Directly", in its details\./g,
 } as const satisfies Record<string, RegExp>;
 
 export type ErrorPhraseId = keyof typeof ERROR_PATTERNS;

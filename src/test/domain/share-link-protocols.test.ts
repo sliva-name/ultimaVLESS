@@ -264,7 +264,7 @@ describe('socks:// links', () => {
 });
 
 describe('link extraction', () => {
-  it('finds the new schemes in text and leaves https:// to subscriptions', () => {
+  it('finds the new schemes in text and leaves subscription URLs alone', () => {
     const text = [
       'vmess://eyJhIjoxfQ== then',
       `wireguard://${WG_KEY}@wg.example.net:51820?publickey=x`,
@@ -276,6 +276,8 @@ describe('link extraction', () => {
       `wireguard://${WG_KEY}@wg.example.net:51820?publickey=x`,
       'socks5://u:p@px.example.com:1080',
       'wg://k@h:1',
+      // A login and a port, no path: an HTTP proxy.
+      'http://u:p@px.example.com:8080',
     ]);
   });
 

@@ -169,4 +169,46 @@ describe('server details dialog', () => {
       within(dialog).queryByRole('button', { name: 'Скопировать ссылку' }),
     ).toBeNull();
   });
+
+  it('saves the server to connect through and shows it', async () => {
+    const electronApi = renderApp('subscription', {
+      ...DETAILS,
+      chain: {
+        viaId: null,
+        options: [{ id: 'de', name: 'Германия', protocol: 'VLESS' }],
+      },
+    });
+    electronApi.setServerVia.mockResolvedValue({
+      viaId: 'de',
+      options: [{ id: 'de', name: 'Германия', protocol: 'VLESS' }],
+    });
+    const dialog = await openDetails();
+
+    const picker = await within(dialog).findByRole('button', {
+      name: 'Подключаться через',
+    });
+    expect(picker).toHaveTextContent('Напрямую');
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByRole('option', { name: /Германия/ }));
+    await waitFor(() =>
+      expect(electronApi.setServerVia).toHaveBeenCalledWith('nl', 'de'),
+    );
+    await waitFor(() => expect(picker).toHaveTextContent('Германия'));
+  });
+
+  it('locks the picker for WireGuard and says why', async () => {
+    renderApp('subscription', {
+      ...DETAILS,
+      chain: { viaId: null, blocked: 'wireguard', options: [] },
+    });
+    const dialog = await openDetails();
+    expect(
+      await within(dialog).findByRole('button', { name: 'Подключаться через' }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByText(
+        'К WireGuard нельзя подключиться через другой сервер.',
+      ),
+    ).toBeVisible();
+  });
 });

@@ -9,6 +9,7 @@ import type {
   ConnectResult,
   DisconnectResult,
   SaveManualLinksResult,
+  ServerChainView,
   ServerDetails,
   UpdateStatus,
 } from '@/shared/ipc';
@@ -101,6 +102,15 @@ export function createElectronApiMock(
     getServerDetails: vi.fn(
       async (_serverId: string): Promise<ServerDetails | null> => null,
     ),
+    setServerVia: vi.fn(
+      async (
+        _serverId: string,
+        viaId: string | null,
+      ): Promise<ServerChainView> => ({
+        viaId,
+        options: [],
+      }),
+    ),
     getConnectionMode: vi.fn(async (): Promise<ConnectionMode> => 'proxy'),
     setConnectionMode: vi.fn(async (_mode: ConnectionMode) => true),
     getTunCapabilityStatus: vi.fn(async () => ({
@@ -167,6 +177,13 @@ export function createElectronApiMock(
       pingMethod: 'tcp',
       hysteriaUpMbps: 0,
       hysteriaDownMbps: 0,
+      tlsFragment: 'off',
+      udpNoise: false,
+      remoteDnsTransport: 'udp',
+      fakeDns: false,
+      tcpMptcp: false,
+      socketMark: 0,
+      bindInterface: '',
     })),
     setPerformanceSettings: vi.fn(
       async (_settings: PerformanceSettings) => true,

@@ -201,10 +201,7 @@ function withMkcpLegacyMasks(
   return next;
 }
 
-/**
- * Link schemes the client imports. `http://` proxy links are left out: an
- * `https://` line is a subscription URL here.
- */
+/** Link schemes the client imports; `http(s)` only as {@link httpProxyParts} allows. */
 const LINK_SCHEMES = [
   'vless',
   'vmess',
@@ -217,6 +214,8 @@ const LINK_SCHEMES = [
   'socks',
   'socks5',
   'socks5h',
+  'http',
+  'https',
 ] as const;
 
 const LINK_PATTERN = new RegExp(
@@ -229,8 +228,26 @@ function linkScheme(link: string): string {
   return end > 0 ? link.slice(0, end).toLowerCase() : '';
 }
 
+/**
+ * An `http(s)://` link names an HTTP proxy, not a subscription or a page, only
+ * with a port, no path or query, and a login (`user:pass@`, or base64 as
+ * v2rayN writes it) or a `#name`: subscription URLs carry a path.
+ */
+function httpProxyParts(link: string): LinkParts | null {
+  const scheme = linkScheme(link);
+  if (scheme !== 'http' && scheme !== 'https') return null;
+  const parts = splitLink(normalizeLinkForParsing(link));
+  if (!parts || parts.port === null || parts.host.includes('/')) return null;
+  if ([...parts.params.keys()].length > 0) return null;
+  return parts.userinfo || parts.name ? parts : null;
+}
+
 export function isSupportedLink(link: string): boolean {
-  return (LINK_SCHEMES as readonly string[]).includes(linkScheme(link));
+  const scheme = linkScheme(link);
+  if (scheme === 'http' || scheme === 'https') {
+    return httpProxyParts(link) !== null;
+  }
+  return (LINK_SCHEMES as readonly string[]).includes(scheme);
 }
 
 /**
@@ -1246,6 +1263,45 @@ function parseSocksLink(link: string): VlessConfig | null {
   }
 }
 
+/**
+ * An HTTP proxy, `http://user:pass@host:port#name`, or over TLS with
+ * `https://`. v2rayN writes the login in base64, as for SOCKS.
+ */
+function parseHttpProxyLink(link: string): VlessConfig | null {
+  try {
+    const parts = httpProxyParts(link);
+    if (!parts || parts.port === null) return null;
+    const address = unbracketIpv6(parts.host);
+    if (!address) return null;
+    const tls = linkScheme(link) === 'https';
+    const { user, pass } = parseProxyLogin(parts.userinfo);
+    const uuid = createStableServerId(
+      createHashedIdentityToken(
+        'hp',
+        `${user}:${pass}`,
+        parts.host,
+        parts.port,
+      ),
+      parts.host,
+      parts.port,
+      ['http', tls ? 'tls' : 'none'],
+    );
+    return {
+      uuid,
+      address,
+      port: parts.port,
+      name: parts.name || (tls ? 'HTTPS Proxy' : 'HTTP Proxy'),
+      protocol: 'http',
+      ...(user ? { username: user, password: pass } : {}),
+      ...(tls ? { security: 'tls' as const, sni: address } : {}),
+    };
+  } catch {
+    // Not redactUrl(): URL() would take a base64 login with a `/` for the host.
+    logger.error('SubscriptionService', 'Error parsing HTTP proxy link');
+    return null;
+  }
+}
+
 function parseLink(link: string, identitySalt?: string): VlessConfig | null {
   switch (linkScheme(link)) {
     case 'vless':
@@ -1266,6 +1322,9 @@ function parseLink(link: string, identitySalt?: string): VlessConfig | null {
     case 'socks5':
     case 'socks5h':
       return parseSocksLink(link);
+    case 'http':
+    case 'https':
+      return parseHttpProxyLink(link);
     default:
       return null;
   }

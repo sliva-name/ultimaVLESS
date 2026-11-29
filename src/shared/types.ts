@@ -51,6 +51,8 @@ export type ServerTransport =
   | 'splithttp'
   | 'httpupgrade'
   | 'hysteria'
+  /** JSON configs only: storage-backed, no share-link format. */
+  | 'xdrive'
   /**
    * Legacy transports. Bundled Xray rejects them; the compiler keeps them in the
    * type only to surface a precise error for persisted/imported servers.
@@ -242,12 +244,37 @@ export const VALID_TLS_FINGERPRINTS: readonly TlsFingerprint[] = [
   'randomized',
 ] as const;
 
+/**
+ * Splitting the TLS ClientHello (Xray's `fragment` TCP mask) so DPI cannot
+ * read the SNI from one packet: `standard` in chunks of 100–200 bytes 10–20 ms
+ * apart (v2rayN's default), `strong` in 10–30 bytes 2–8 ms apart (Hiddify's).
+ */
+export type TlsFragmentMode = 'off' | 'standard' | 'strong';
+export const VALID_TLS_FRAGMENT_MODES: readonly TlsFragmentMode[] = [
+  'off',
+  'standard',
+  'strong',
+] as const;
+
 export type RemoteDnsPreset = 'cloudflare' | 'google' | 'quad9' | 'custom';
 export const VALID_REMOTE_DNS_PRESETS: readonly RemoteDnsPreset[] = [
   'cloudflare',
   'google',
   'quad9',
   'custom',
+] as const;
+
+/**
+ * How Xray's DNS module asks the remote resolvers, through the proxy: plain
+ * UDP, DNS over TCP (`tcp://`), or DNS over HTTPS (`https://<ip>/dns-query`).
+ * Xray has no DoT, and its DoQ (`quic+local://`) only goes past the tunnel.
+ * @see https://xtls.github.io/config/dns.html
+ */
+export type RemoteDnsTransport = 'udp' | 'tcp' | 'https';
+export const VALID_REMOTE_DNS_TRANSPORTS: readonly RemoteDnsTransport[] = [
+  'udp',
+  'tcp',
+  'https',
 ] as const;
 export const VALID_PING_METHODS: readonly PingMethod[] = [
   'tcp',
@@ -356,7 +383,45 @@ export interface PerformanceSettings {
    */
   hysteriaUpMbps: number;
   hysteriaDownMbps: number;
+  /**
+   * TLS ClientHello split for every server over TCP with TLS or REALITY. A
+   * server's own `fragment` mask (from `fm`) wins.
+   */
+  tlsFragment: TlsFragmentMode;
+  /**
+   * Random UDP packets before the first real one (Xray's `noise` UDP mask), for
+   * Hysteria2, mKCP and XHTTP over QUIC. A server's own `noise` mask wins.
+   */
+  udpNoise: boolean;
+  /** Protocol of the remote resolvers; the TUN adapter keeps their IPs. */
+  remoteDnsTransport: RemoteDnsTransport;
+  /**
+   * TUN only: Xray answers the system's A/AAAA queries with addresses from
+   * 198.18.0.0/15 (and fc00::/18 with IPv6) and maps them back to the domain,
+   * so a connection starts without waiting for the remote resolver.
+   */
+  fakeDns: boolean;
+  /**
+   * Linux: Multipath TCP to the server (`sockopt.tcpMptcp`); Go falls back to
+   * plain TCP where the server does not speak it, and ignores it elsewhere.
+   */
+  tcpMptcp: boolean;
+  /**
+   * Linux, VPN mode only: `SO_MARK` on Xray's own sockets (`sockopt.mark`)
+   * for policy routing. Needs CAP_NET_ADMIN, which Xray has only when
+   * elevated for TUN. 0 = none.
+   */
+  socketMark: number;
+  /**
+   * Proxy mode: the network interface Xray's own connections leave through
+   * (`sockopt.interface`), e.g. `Ethernet 2`, `eth0`, `en0`. Empty = the
+   * system's choice. VPN mode binds through `tunOutboundInterface` instead.
+   */
+  bindInterface: string;
 }
+
+/** Largest `sockopt.mark` (Xray reads it as an int32). */
+export const SOCKET_MARK_MAX = 2147483647;
 
 export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   muxEnabled: false,
@@ -392,4 +457,13 @@ export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   // A speed only this device can measure; without one, servers keep BBR.
   hysteriaUpMbps: 0,
   hysteriaDownMbps: 0,
+  // Off as in Xray: both cost latency and help only where DPI looks for them.
+  tlsFragment: 'off',
+  udpNoise: false,
+  remoteDnsTransport: 'udp',
+  // Apps keep fake addresses cached after the VPN goes off.
+  fakeDns: false,
+  tcpMptcp: false,
+  socketMark: 0,
+  bindInterface: '',
 };

@@ -351,6 +351,7 @@ export function parseJsonConfigs(configs: unknown[]): VlessConfig[] {
           'splithttp',
           'httpupgrade',
           'hysteria',
+          'xdrive',
         ].includes(network)
           ? network
           : protocol === 'hysteria'
