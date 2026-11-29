@@ -399,7 +399,27 @@ export interface PerformanceSettings {
    * so a connection starts without waiting for the remote resolver.
    */
   fakeDns: boolean;
+  /**
+   * Linux: Multipath TCP to the server (`sockopt.tcpMptcp`); Go falls back to
+   * plain TCP where the server does not speak it, and ignores it elsewhere.
+   */
+  tcpMptcp: boolean;
+  /**
+   * Linux, VPN mode only: `SO_MARK` on Xray's own sockets (`sockopt.mark`)
+   * for policy routing. Needs CAP_NET_ADMIN, which Xray has only when
+   * elevated for TUN. 0 = none.
+   */
+  socketMark: number;
+  /**
+   * Proxy mode: the network interface Xray's own connections leave through
+   * (`sockopt.interface`), e.g. `Ethernet 2`, `eth0`, `en0`. Empty = the
+   * system's choice. VPN mode binds through `tunOutboundInterface` instead.
+   */
+  bindInterface: string;
 }
+
+/** Largest `sockopt.mark` (Xray reads it as an int32). */
+export const SOCKET_MARK_MAX = 2147483647;
 
 export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   muxEnabled: false,
@@ -441,4 +461,7 @@ export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   remoteDnsTransport: 'udp',
   // Apps keep fake addresses cached after the VPN goes off.
   fakeDns: false,
+  tcpMptcp: false,
+  socketMark: 0,
+  bindInterface: '',
 };

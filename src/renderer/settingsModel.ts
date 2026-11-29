@@ -53,6 +53,9 @@ export const CORE_FIELDS = [
   'logLevel',
   'tlsFragment',
   'udpNoise',
+  'bindInterface',
+  'tcpMptcp',
+  'socketMark',
 ] as const satisfies readonly (keyof PerformanceSettings)[];
 
 /** Fields edited together, counted as one change. */

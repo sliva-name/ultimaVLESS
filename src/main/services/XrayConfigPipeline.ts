@@ -46,6 +46,7 @@ import {
 } from './configGenerator/routing';
 import { withHysteriaBandwidth } from './configGenerator/hysteriaBandwidth';
 import { applyAntiDpiMasks } from './configGenerator/antiDpi';
+import { applySocketOptions } from './configGenerator/socketOptions';
 import { applyStatsApi } from './configGenerator/statsApi';
 import { adoptProxyOutboundTag } from './configGenerator/proxyTag';
 import { applyRemoteDnsSettings, buildDnsObject } from './configGenerator/dns';
@@ -251,6 +252,7 @@ export class XrayConfigPipeline {
     applyRemoteDnsSettings(cfg, perf, {
       tunMode: connectionMode === 'tun',
     });
+    applySocketOptions(cfg, perf, connectionMode);
     this.applyBundledVersionConstraint(cfg);
 
     return cfg;
@@ -1101,6 +1103,7 @@ export class XrayConfigPipeline {
     applyRemoteDnsSettings(cfg, perf, {
       tunMode: connectionMode === 'tun',
     });
+    applySocketOptions(cfg, perf, connectionMode);
     this.applyBundledVersionConstraint(cfg);
     return cfg;
   }

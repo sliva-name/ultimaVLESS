@@ -40,6 +40,11 @@ export function planAndroidRouting(
     // TCP_FASTOPEN_CONNECT is refused on part of the Android kernels and
     // Xray then fails the dial instead of falling back.
     tcpFastOpen: false,
+    // Desktop-only socket options: SO_MARK needs root, and the VpnService
+    // already keeps the app's own sockets off the tunnel.
+    tcpMptcp: false,
+    socketMark: 0,
+    bindInterface: '',
   };
 
   if (mode !== 'tun') {

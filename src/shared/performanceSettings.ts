@@ -15,6 +15,7 @@ import {
   VALID_XUDP_PROXY_UDP_443_VALUES,
   TUN_MTU_MAX,
   TUN_MTU_MIN,
+  SOCKET_MARK_MAX,
   TunDnsQueryStrategy,
   VALID_PING_METHODS,
   VALID_ROUTING_MODES,
@@ -133,7 +134,10 @@ export function performanceSettingsEqual(
     left.tlsFragment === right.tlsFragment &&
     left.udpNoise === right.udpNoise &&
     left.remoteDnsTransport === right.remoteDnsTransport &&
-    left.fakeDns === right.fakeDns
+    left.fakeDns === right.fakeDns &&
+    left.tcpMptcp === right.tcpMptcp &&
+    left.socketMark === right.socketMark &&
+    left.bindInterface === right.bindInterface
   );
 }
 
@@ -240,6 +244,9 @@ export function isUnmodifiedLegacyPerformanceSettings(value: unknown): boolean {
     return false;
   }
   if ('fakeDns' in value && value.fakeDns !== false) return false;
+  if ('tcpMptcp' in value && value.tcpMptcp !== false) return false;
+  if ('socketMark' in value && value.socketMark !== 0) return false;
+  if ('bindInterface' in value && value.bindInterface !== '') return false;
   return true;
 }
 
@@ -378,5 +385,13 @@ export function normalizePerformanceSettings(
       typeof value.fakeDns === 'boolean'
         ? value.fakeDns
         : DEFAULT_PERFORMANCE_SETTINGS.fakeDns,
+    tcpMptcp:
+      typeof value.tcpMptcp === 'boolean'
+        ? value.tcpMptcp
+        : DEFAULT_PERFORMANCE_SETTINGS.tcpMptcp,
+    socketMark: Number.isInteger(value.socketMark)
+      ? clamp(value.socketMark, 0, SOCKET_MARK_MAX, 0)
+      : DEFAULT_PERFORMANCE_SETTINGS.socketMark,
+    bindInterface: normalizeNetworkInterfaceName(value.bindInterface),
   };
 }

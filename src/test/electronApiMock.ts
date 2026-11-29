@@ -171,6 +171,9 @@ export function createElectronApiMock(
       udpNoise: false,
       remoteDnsTransport: 'udp',
       fakeDns: false,
+      tcpMptcp: false,
+      socketMark: 0,
+      bindInterface: '',
     })),
     setPerformanceSettings: vi.fn(
       async (_settings: PerformanceSettings) => true,
