@@ -2,8 +2,10 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   DEFAULT_PERFORMANCE_SETTINGS,
+  SOCKET_MARK_MAX,
   TUN_MTU_MAX,
   TUN_MTU_MIN,
+  VALID_TLS_FRAGMENT_MODES,
   type DomainStrategy,
   type LogLevel,
   type PerformanceSettings,
@@ -11,7 +13,11 @@ import {
   type XudpProxyUDP443,
 } from '@/shared/types';
 import type { NetworkSettings } from '@/renderer/hooks/useNetworkSettings';
-import { CORE_FIELDS, FINGERPRINT_LABELS } from '@/renderer/settingsModel';
+import {
+  CORE_FIELDS,
+  FINGERPRINT_LABELS,
+  TLS_FRAGMENT_LABEL_KEYS,
+} from '@/renderer/settingsModel';
 import {
   Button,
   MbpsField,
@@ -20,6 +26,7 @@ import {
   Row,
   RowGroup,
   Select,
+  TextField,
   Toggle,
   type SelectOption,
 } from '@/renderer/components/ui';
@@ -27,11 +34,19 @@ import { DraftPage, useSettingsLock } from './DraftPage';
 
 type Field = keyof PerformanceSettings;
 
+/** What an interface is called on each system. */
+const BIND_INTERFACE_PLACEHOLDERS: Record<string, string> = {
+  win32: 'Ethernet',
+  darwin: 'en0',
+  linux: 'eth0',
+};
+
 /** «Ядро Xray»: low-level Xray parameters, grouped as in the design. */
 export const CorePage: React.FC<{ net: NetworkSettings }> = ({ net }) => {
   const { t } = useTranslation();
   const locked = useSettingsLock();
   const { perfSettings, updatePerfField } = net;
+  const platform = net.tunCapability?.platform ?? '';
 
   const toggle = (field: Field & keyof PerformanceSettings, key: string) => (
     <Row
@@ -164,6 +179,28 @@ export const CorePage: React.FC<{ net: NetworkSettings }> = ({ net }) => {
         </RowGroup>
       </Panel>
 
+      <Panel
+        title={t('pages.core.antiDpi')}
+        note={t('pages.nextConnection')}
+        locked={locked}
+      >
+        <RowGroup>
+          {select(
+            'tlsFragment',
+            'tlsFragment',
+            VALID_TLS_FRAGMENT_MODES.map((value) => ({
+              value,
+              label: t(TLS_FRAGMENT_LABEL_KEYS[value]),
+              description:
+                value === 'off'
+                  ? undefined
+                  : t(`${TLS_FRAGMENT_LABEL_KEYS[value]}Desc`),
+            })),
+          )}
+          {toggle('udpNoise', 'udpNoise')}
+        </RowGroup>
+      </Panel>
+
       <Panel title={t('pages.core.transport')} locked={locked}>
         <RowGroup>
           {number('tunMtu', 'tunMtu', TUN_MTU_MIN, TUN_MTU_MAX)}
@@ -176,6 +213,25 @@ export const CorePage: React.FC<{ net: NetworkSettings }> = ({ net }) => {
               (value) => ({ value, label: value }),
             ),
           )}
+          <Row
+            label={t('settings.network.bindInterface')}
+            hint={t('settings.network.bindInterfaceHint')}
+            trailing={
+              <TextField
+                mono
+                className="w-40"
+                value={perfSettings.bindInterface}
+                placeholder={BIND_INTERFACE_PLACEHOLDERS[platform] ?? 'eth0'}
+                aria-label={t('settings.network.bindInterface')}
+                onChange={(e) =>
+                  updatePerfField('bindInterface', e.target.value)
+                }
+              />
+            }
+          />
+          {platform === 'linux' && toggle('tcpMptcp', 'tcpMptcp')}
+          {platform === 'linux' &&
+            number('socketMark', 'socketMark', 0, SOCKET_MARK_MAX)}
         </RowGroup>
       </Panel>
 

@@ -68,6 +68,22 @@ export interface ServerDetailField {
   fromDevice?: boolean;
 }
 
+/** "Connect through": the first server of a two-server proxy chain. */
+export interface ServerChainView {
+  /** The server this one is reached through; null: directly. */
+  viaId: string | null;
+  /** The chosen server is gone from the list, so connecting fails. */
+  viaMissing?: boolean;
+  /**
+   * Why it cannot go through another server: WireGuard has no `dialerProxy`,
+   * a JSON config may dial through an outbound of its own, and another
+   * server already goes through this one (chains stay two long).
+   */
+  blocked?: 'wireguard' | 'ownDialer' | 'usedAsVia';
+  /** The servers it can go through. */
+  options: Array<{ id: string; name: string; protocol: string }>;
+}
+
 export interface ServerDetails {
   /** Only the parameters this server has, in reading order. */
   fields: ServerDetailField[];
@@ -75,4 +91,5 @@ export interface ServerDetails {
   shareLink?: string;
   /** JSON-subscription servers: the provider's Xray config, pretty-printed. */
   rawConfig?: string;
+  chain?: ServerChainView;
 }

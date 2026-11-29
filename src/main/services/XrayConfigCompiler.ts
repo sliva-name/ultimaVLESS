@@ -7,6 +7,7 @@ import {
 import type { RuntimePorts } from '@/shared/constants';
 import { XrayConfig } from '@/shared/xray-types';
 import { XrayConfigPipeline } from './XrayConfigPipeline';
+import { attachChain } from './configGenerator/chain';
 
 export interface XrayRuntimeContext {
   logPath: string;
@@ -17,6 +18,8 @@ export interface XrayRuntimeContext {
   tunSplitDefaultRoute?: boolean;
   performanceSettings?: PerformanceSettings;
   ports?: RuntimePorts;
+  /** The server `profile` is reached through (a proxy chain), if any. */
+  via?: VlessConfig;
 }
 
 export class XrayConfigCompiler {
@@ -26,6 +29,10 @@ export class XrayConfigCompiler {
   ): XrayConfig {
     const context = this.withDefaults(runtime);
     const baseConfig = this.createBaseConfig(profile, context);
+    if (context.via) {
+      // Built in the same mode, so its socket options match the connection.
+      attachChain(baseConfig, this.createBaseConfig(context.via, context));
+    }
     return this.validateXrayConfig(baseConfig);
   }
 

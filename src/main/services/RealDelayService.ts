@@ -65,6 +65,8 @@ export interface RealDelayServiceOptions {
     signal?: AbortSignal,
   ) => Promise<number | null>;
   getPerformanceSettings?: () => PerformanceSettings;
+  /** The server a server is reached through (proxy chain); may throw. */
+  resolveVia?: (server: VlessConfig) => VlessConfig | undefined;
   maxConcurrent?: number;
   testUrl?: string;
 }
@@ -80,10 +82,13 @@ export function buildDelayTestConfig(
   server: VlessConfig,
   proxy: DelayTestProxy,
   performanceSettings: PerformanceSettings = DEFAULT_PERFORMANCE_SETTINGS,
+  via?: VlessConfig,
 ): XrayConfig {
   const cfg = XrayConfigCompiler.compile(server, {
     logPath: '',
     connectionMode: 'proxy',
+    // Through its chain, as it connects: it may be unreachable without.
+    via,
     performanceSettings: {
       ...performanceSettings,
       bypassDomains: [],
@@ -385,6 +390,7 @@ export class RealDelayService {
   >;
   private readonly measure: NonNullable<RealDelayServiceOptions['measure']>;
   private readonly getPerformanceSettings: () => PerformanceSettings;
+  private readonly resolveVia: (server: VlessConfig) => VlessConfig | undefined;
   private readonly maxConcurrent: number;
   private readonly testUrl: string;
 
@@ -395,6 +401,7 @@ export class RealDelayService {
     this.measure = options.measure ?? measureTunnelDelay;
     this.getPerformanceSettings =
       options.getPerformanceSettings ?? (() => DEFAULT_PERFORMANCE_SETTINGS);
+    this.resolveVia = options.resolveVia ?? (() => undefined);
     this.maxConcurrent = Math.max(
       1,
       options.maxConcurrent ?? MAX_CONCURRENT_TESTS,
@@ -450,6 +457,7 @@ export class RealDelayService {
         server,
         proxy,
         this.getPerformanceSettings(),
+        this.resolveVia(server),
       );
     } catch (error) {
       logger.debug('RealDelayService', 'Cannot build delay test config', {

@@ -14,6 +14,7 @@ export const IPC_INVOKE_CHANNELS = {
   getAppSnapshot: 'get-app-snapshot',
   setSelectedServerId: 'set-selected-server-id',
   getServerDetails: 'get-server-details',
+  setServerVia: 'set-server-via',
   getConnectionMode: 'get-connection-mode',
   setConnectionMode: 'set-connection-mode',
   getAppVersion: 'get-app-version',

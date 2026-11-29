@@ -20,6 +20,7 @@ import { tunRouteService } from '@/main/services/TunRouteService';
 import { xrayService } from '@/main/services/XrayService';
 import { pingService as tcpPingService } from '@/main/services/PingService';
 import { RealDelayService } from '@/main/services/RealDelayService';
+import { resolveChainVia } from '@/main/services/serverChain';
 import {
   createServerLatencyProbe,
   type ServerLatencyProbe,
@@ -80,6 +81,7 @@ const pingService = createServerLatencyProbe({
   tcp: tcpPingService,
   real: new RealDelayService({
     getPerformanceSettings: () => configService.getPerformanceSettings(),
+    resolveVia: resolveChainVia,
   }),
   getMethod: () => configService.getPerformanceSettings().pingMethod,
 });

@@ -45,6 +45,8 @@ import {
   resolveRoutingMode,
 } from './configGenerator/routing';
 import { withHysteriaBandwidth } from './configGenerator/hysteriaBandwidth';
+import { applyAntiDpiMasks } from './configGenerator/antiDpi';
+import { applySocketOptions } from './configGenerator/socketOptions';
 import { applyStatsApi } from './configGenerator/statsApi';
 import { adoptProxyOutboundTag } from './configGenerator/proxyTag';
 import { applyRemoteDnsSettings, buildDnsObject } from './configGenerator/dns';
@@ -250,6 +252,7 @@ export class XrayConfigPipeline {
     applyRemoteDnsSettings(cfg, perf, {
       tunMode: connectionMode === 'tun',
     });
+    applySocketOptions(cfg, perf, connectionMode);
     this.applyBundledVersionConstraint(cfg);
 
     return cfg;
@@ -509,6 +512,14 @@ export class XrayConfigPipeline {
     if (!Array.isArray(cfg.outbounds)) return;
     for (const outbound of cfg.outbounds as MutableOutbound[]) {
       if (!outbound || (outbound.tag && outbound.tag !== 'proxy')) continue;
+      // A SOCKS/HTTP proxy keeps its stream as given, but a TLS one shows
+      // its SNI to DPI like any other.
+      if (outbound.protocol === 'socks' || outbound.protocol === 'http') {
+        if (outbound.streamSettings) {
+          applyAntiDpiMasks(outbound.streamSettings, perf);
+        }
+        continue;
+      }
       if (!this.isTunableProxyProtocol(outbound.protocol)) continue;
       // WireGuard docs forbid streamSettings on the outbound.
       if (outbound.protocol === 'wireguard') continue;
@@ -518,6 +529,7 @@ export class XrayConfigPipeline {
       if (outbound.protocol === 'hysteria') {
         this.applyHysteriaBandwidth(outbound.streamSettings, perf);
       }
+      applyAntiDpiMasks(outbound.streamSettings, perf);
       this.applyXhttpMaxConnections(
         outbound.streamSettings,
         perf.xhttpMaxConnections,
@@ -1099,6 +1111,7 @@ export class XrayConfigPipeline {
     applyRemoteDnsSettings(cfg, perf, {
       tunMode: connectionMode === 'tun',
     });
+    applySocketOptions(cfg, perf, connectionMode);
     this.applyBundledVersionConstraint(cfg);
     return cfg;
   }
@@ -1164,12 +1177,21 @@ export class XrayConfigPipeline {
       settings.user = config.username;
       settings.pass = config.password || '';
     }
-    return {
-      protocol,
-      settings,
-      streamSettings: { sockopt: { tcpFastOpen: perf.tcpFastOpen } },
-      tag: 'proxy',
+    const streamSettings: Record<string, unknown> = {
+      sockopt: { tcpFastOpen: perf.tcpFastOpen },
     };
+    // An HTTPS proxy (`https://` link). HTTP/1.1, which every such proxy
+    // speaks; h2 would switch Xray to HTTP/2 CONNECT.
+    if (protocol === 'http' && config.security === 'tls') {
+      streamSettings.security = 'tls';
+      streamSettings.tlsSettings = {
+        serverName: config.sni || config.address,
+        alpn: ['http/1.1'],
+        fingerprint: configuredFingerprint(config.fp) ?? perf.fingerprint,
+      };
+    }
+    applyAntiDpiMasks(streamSettings, perf);
+    return { protocol, settings, streamSettings, tag: 'proxy' };
   }
 
   private static buildStreamOutbound(
@@ -1327,6 +1349,7 @@ export class XrayConfigPipeline {
     if (finalmask) {
       streamSettings.finalmask = finalmask;
     }
+    applyAntiDpiMasks(streamSettings as MutableStreamSettings, perf);
 
     const hasVisionFlow =
       protocol === 'vless' && !!(config.flow && config.flow.trim() !== '');
@@ -1493,6 +1516,17 @@ export class XrayConfigPipeline {
       // Vision + XUDP mux makes TUN DNS (and the first REALITY dial) wait on
       // the mux client. Disable mux entirely for Vision outbounds.
       return { enabled: false };
+    }
+    if (transport === 'xdrive') {
+      // XDRIVE carries every connection over Mux.Cool and Xray rejects it
+      // without; upstream main turns Mux on for it by itself (c5ccb356a).
+      return {
+        enabled: true,
+        concurrency: perf.muxConcurrency,
+        xudpConcurrency: perf.xudpConcurrency,
+        xudpProxyUDP443:
+          perf.xudpProxyUDP443 === 'skip' ? 'reject' : perf.xudpProxyUDP443,
+      };
     }
     return {
       enabled: options.forceMux === true ? true : perf.muxEnabled,

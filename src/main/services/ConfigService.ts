@@ -78,6 +78,20 @@ export class ConfigService {
     this.store.set('selectedServerId', id);
   }
 
+  /** Proxy chains: server id → the server it is reached through. */
+  public getServerChains(): Record<string, string> {
+    const chains = this.store.get('serverChains');
+    return chains && typeof chains === 'object' ? { ...chains } : {};
+  }
+
+  /** Sets (or with null, removes) the server `serverId` goes through. */
+  public setServerVia(serverId: string, viaId: string | null): void {
+    const chains = this.getServerChains();
+    if (viaId) chains[serverId] = viaId;
+    else delete chains[serverId];
+    this.store.set('serverChains', chains);
+  }
+
   public getConnectionMode(): ConnectionMode {
     return this.store.get('connectionMode') || 'proxy';
   }

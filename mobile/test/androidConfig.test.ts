@@ -52,6 +52,18 @@ describe('planAndroidRouting', () => {
     expect(plan.performanceSettings.routingMode).toBe('all');
     expect(plan.allowedApps).toEqual([]);
   });
+
+  it('turns off the desktop-only socket options', () => {
+    const plan = planAndroidRouting(
+      { ...perf, tcpMptcp: true, socketMark: 255, bindInterface: 'wlan0' },
+      'tun',
+    );
+    expect(plan.performanceSettings).toMatchObject({
+      tcpMptcp: false,
+      socketMark: 0,
+      bindInterface: '',
+    });
+  });
 });
 
 describe('adaptConfigForAndroid', () => {

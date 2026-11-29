@@ -1,5 +1,9 @@
 import type { PerformanceSettings } from '@/shared/types';
-import type { XrayConfig, XrayRoutingRule } from '@/shared/xray-types';
+import type {
+  XrayConfig,
+  XrayInbound,
+  XrayRoutingRule,
+} from '@/shared/xray-types';
 
 export const DNS_OUTBOUND_TAG = 'dns-out';
 /**
@@ -19,14 +23,47 @@ type MutableOutbound = MutableConfigNode & {
   streamSettings?: MutableConfigNode;
 };
 
+/** FakeDNS pools: the ones Xray's docs use, as large as Xray allows. */
+const FAKE_DNS_POOL_V4 = { ipPool: '198.18.0.0/15', poolSize: 65535 };
+const FAKE_DNS_POOL_V6 = { ipPool: 'fc00::/18', poolSize: 65535 };
+
+/** The remote resolvers' IPs: the TUN adapter and dns-out need plain ones. */
+function remoteDnsIps(perf: PerformanceSettings): string[] {
+  return perf.remoteDnsServers.length > 0
+    ? [...perf.remoteDnsServers]
+    : ['1.1.1.1', '1.0.0.1'];
+}
+
+/** A resolver IP as an Xray DNS server in the chosen protocol. */
+function remoteDnsServer(ip: string, perf: PerformanceSettings): string {
+  switch (perf.remoteDnsTransport) {
+    case 'https':
+      // Cloudflare, Google and Quad9 hold certificates for these IPs.
+      return `https://${ip}/dns-query`;
+    case 'tcp':
+      return `tcp://${ip}`;
+    default:
+      return ip;
+  }
+}
+
+function usesFakeDns(
+  perf: PerformanceSettings,
+  options: { tunMode?: boolean },
+): boolean {
+  // Only the system's queries, which reach Xray in TUN mode, get fake IPs.
+  return options.tunMode === true && perf.fakeDns;
+}
+
 export function buildDnsObject(
   perf: PerformanceSettings,
   options: { tunMode?: boolean } = {},
 ): Record<string, unknown> {
-  const servers =
-    perf.remoteDnsServers.length > 0
-      ? [...perf.remoteDnsServers]
-      : ['1.1.1.1', '1.0.0.1'];
+  const servers: string[] = remoteDnsIps(perf).map((ip) =>
+    remoteDnsServer(ip, perf),
+  );
+  // Xray's own lookups skip FakeDNS; dns-out's hijacked A/AAAA get it.
+  if (usesFakeDns(perf, options)) servers.unshift('fakedns');
   return {
     servers,
     // Proxy has no IPv6 path, so AAAA would leave the machine off-tunnel.
@@ -48,11 +85,15 @@ export function buildDnsObject(
  * resolver instead, through the proxy rather than in plaintext past it.
  * @see https://xtls.github.io/config/outbounds/dns.html
  */
-export function ensureDnsOutbound(cfg: XrayConfig, primaryDnsIp: string): void {
+export function ensureDnsOutbound(
+  cfg: XrayConfig,
+  primaryDnsIp: string,
+  network: 'udp' | 'tcp' = 'udp',
+): void {
   if (!Array.isArray(cfg.outbounds)) cfg.outbounds = [];
   const outbounds = cfg.outbounds as MutableOutbound[];
   const settings = {
-    rewriteNetwork: 'udp',
+    rewriteNetwork: network,
     rewriteAddress: primaryDnsIp,
     rewritePort: 53,
     rules: [{ action: 'hijack', qType: '1,28' }, { action: 'direct' }],
@@ -153,13 +194,53 @@ export function applyRemoteDnsSettings(
   const rules = cfg.routing.rules as XrayRoutingRule[];
 
   if (options.tunMode) {
-    const servers = dnsObject.servers as string[];
-    syncTunInboundDns(cfg, servers);
-    ensureDnsOutbound(cfg, servers[0] ?? '1.1.1.1');
+    const ips = remoteDnsIps(perf);
+    syncTunInboundDns(cfg, ips);
+    // The other query types go to the resolver as they are; over TCP unless
+    // the resolvers are asked over UDP anyway.
+    ensureDnsOutbound(
+      cfg,
+      ips[0] ?? '1.1.1.1',
+      perf.remoteDnsTransport === 'udp' ? 'udp' : 'tcp',
+    );
     ensureDnsHijackRule(rules);
   }
 
+  if (usesFakeDns(perf, options)) {
+    cfg.fakedns =
+      perf.tunDnsQueryStrategy === 'UseIPv4'
+        ? [{ ...FAKE_DNS_POOL_V4 }]
+        : [{ ...FAKE_DNS_POOL_V4 }, { ...FAKE_DNS_POOL_V6 }];
+    sniffFakeDnsOnTun(cfg);
+  } else {
+    // A subscription's pools would hand out addresses nothing maps back.
+    delete cfg.fakedns;
+  }
+
   ensureDnsModulePinnedToProxy(cfg, rules);
+}
+
+/**
+ * The `fakedns` sniffer maps a fake address back to its domain; Xray then
+ * dials the domain even with `routeOnly`, so a fake IP never leaves the core.
+ */
+function sniffFakeDnsOnTun(cfg: XrayConfig): void {
+  for (const inbound of cfg.inbounds ?? []) {
+    if (!inbound || (inbound.protocol !== 'tun' && inbound.tag !== 'tun-in')) {
+      continue;
+    }
+    const sniffing = (inbound.sniffing ?? {}) as MutableConfigNode;
+    const destOverride = Array.isArray(sniffing.destOverride)
+      ? (sniffing.destOverride as string[])
+      : [];
+    inbound.sniffing = {
+      ...sniffing,
+      enabled: true,
+      destOverride: destOverride.includes('fakedns')
+        ? destOverride
+        : ['fakedns', ...destOverride],
+    } as XrayInbound['sniffing'];
+  }
 }
 
 function syncTunInboundDns(cfg: XrayConfig, servers: string[]): void {

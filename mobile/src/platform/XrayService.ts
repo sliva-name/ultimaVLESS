@@ -5,6 +5,7 @@ import { PRIMARY_RUNTIME_PORTS, type RuntimePorts } from '@/shared/constants';
 import type { XrayStartOptions as DesktopXrayStartOptions } from '@desktop/main/services/XrayService';
 import { XrayConfigCompiler } from '@/main/services/XrayConfigCompiler';
 import { configService } from '@/main/services/ConfigService';
+import { resolveChainVia } from '@/main/services/serverChain';
 import { mainLocaleService } from '@/main/services/MainLocaleService';
 import { probeTcpPort } from '@/main/services/networkProbe';
 import { app } from '../electron';
@@ -121,6 +122,7 @@ export class XrayService extends EventEmitter {
             connectionMode,
             ports,
             performanceSettings: plan.performanceSettings,
+            via: resolveChainVia(config),
           }),
           connectionMode,
         ),

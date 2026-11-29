@@ -69,6 +69,7 @@ export const mobileElectronApi: IElectronAPI = {
   getAppSnapshot: () => invoke(C.getAppSnapshot),
   setSelectedServerId: (serverId) => invoke(C.setSelectedServerId, serverId),
   getServerDetails: (serverId) => invoke(C.getServerDetails, serverId),
+  setServerVia: (serverId, viaId) => invoke(C.setServerVia, serverId, viaId),
   getConnectionMode: () => invoke(C.getConnectionMode),
   setConnectionMode: (mode) => invoke(C.setConnectionMode, mode),
   getTunCapabilityStatus: () => invoke(C.getTunCapabilityStatus),

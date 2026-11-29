@@ -1,7 +1,52 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { Subscription, VlessConfig } from '@/shared/types';
-import type { ServerDetails } from '@/shared/views/serverDetails';
+import type {
+  ServerChainView,
+  ServerDetails,
+} from '@/shared/views/serverDetails';
+
+/** The "Direct" choice of the "Connect through" picker. */
+export const CHAIN_DIRECT = '';
+
+const CHAIN_BLOCKED_KEYS: Record<
+  NonNullable<ServerChainView['blocked']>,
+  string
+> = {
+  wireguard: 'serverDetails.chain.blockedWireguard',
+  ownDialer: 'serverDetails.chain.blockedOwnDialer',
+  usedAsVia: 'serverDetails.chain.blockedUsedAsVia',
+};
+
+/** The picker's choices: "Direct", then the servers it can go through. */
+export function chainChoices(
+  chain: ServerChainView,
+  t: TFunction,
+): Array<{ value: string; label: string; description?: string }> {
+  const choices: Array<{ value: string; label: string; description?: string }> =
+    [{ value: CHAIN_DIRECT, label: t('serverDetails.chain.direct') }];
+  if (chain.viaId && chain.viaMissing) {
+    choices.push({
+      value: chain.viaId,
+      label: t('serverDetails.chain.missingChoice'),
+    });
+  }
+  for (const option of chain.options) {
+    choices.push({
+      value: option.id,
+      label: option.name,
+      description: option.protocol,
+    });
+  }
+  return choices;
+}
+
+/** The line under the picker: why it is locked, or what it does. */
+export function chainHint(chain: ServerChainView, t: TFunction): string {
+  if (chain.blocked) return t(CHAIN_BLOCKED_KEYS[chain.blocked]);
+  if (chain.viaMissing) return t('serverDetails.chain.missing');
+  return t('serverDetails.chain.hint');
+}
 
 /** "Added manually" or "Subscription «Work»", under the server's name. */
 export function describeServerSource(
@@ -52,6 +97,8 @@ export function useServerDetails(
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState<'link' | 'config' | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
+  const [chainSaving, setChainSaving] = useState(false);
+  const [chainFailed, setChainFailed] = useState(false);
   const copiedTimer = useRef<number | undefined>(undefined);
 
   // Another server, or the card closed: forget the keys and hide them again.
@@ -62,6 +109,7 @@ export function useServerDetails(
     setRevealed(false);
     setCopied(null);
     setCopyFailed(false);
+    setChainFailed(false);
   }
 
   useEffect(() => {
@@ -104,8 +152,32 @@ export function useServerDetails(
     [loaded, writeText],
   );
 
+  // Saved at once, outside the settings drafts: it belongs to this server.
+  const setVia = useCallback(
+    async (viaId: string | null) => {
+      if (!serverId || loaded.state !== 'ready' || !loaded.details) return;
+      const current = loaded.details;
+      setChainSaving(true);
+      setChainFailed(false);
+      try {
+        const chain = await window.electronAPI.setServerVia(serverId, viaId);
+        setLoaded({ state: 'ready', details: { ...current, chain } });
+      } catch (error) {
+        console.error('Failed to set the chain server', error);
+        setChainFailed(true);
+      } finally {
+        setChainSaving(false);
+      }
+    },
+    [serverId, loaded],
+  );
+
   const details = loaded.state === 'ready' ? loaded.details : null;
   return {
+    /** "Connect through": choose with a server id, or CHAIN_DIRECT. */
+    setVia: (choice: string) => setVia(choice === CHAIN_DIRECT ? null : choice),
+    chainSaving,
+    chainFailed,
     loading: loaded.state === 'loading',
     /** The request failed, or the server is gone from the catalog. */
     failed:

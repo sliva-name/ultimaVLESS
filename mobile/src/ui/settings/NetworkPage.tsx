@@ -4,13 +4,16 @@ import {
   REMOTE_DNS_PRESET_SERVERS,
   TUN_MTU_MAX,
   TUN_MTU_MIN,
+  VALID_REMOTE_DNS_TRANSPORTS,
   type ConnectionMode,
   type PingMethod,
   type RemoteDnsPreset,
+  type RemoteDnsTransport,
   type TunDnsQueryStrategy,
 } from '@/shared/types';
 import { localizeError } from '@/shared/localizeError';
 import type { useNetworkSettings } from '@/renderer/hooks/useNetworkSettings';
+import { REMOTE_DNS_TRANSPORT_LABEL_KEYS } from '@/renderer/settingsModel';
 import {
   ChoiceCards,
   type ChoiceOption,
@@ -22,6 +25,7 @@ import {
   RadioRows,
   Row,
   RowGroup,
+  SwitchRow,
 } from './kit';
 
 type NetworkSettings = ReturnType<typeof useNetworkSettings>;
@@ -216,6 +220,23 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       </Panel>
 
       <Panel
+        title={t('settings.network.remoteDnsTransport')}
+        desc={t('settings.network.remoteDnsTransportHint')}
+        locked={locked}
+      >
+        <RadioRows<RemoteDnsTransport>
+          label={t('settings.network.remoteDnsTransport')}
+          value={settings.remoteDnsTransport}
+          onChange={(value) => update('remoteDnsTransport', value)}
+          options={VALID_REMOTE_DNS_TRANSPORTS.map((value) => ({
+            value,
+            label: t(REMOTE_DNS_TRANSPORT_LABEL_KEYS[value]),
+            desc: t(`${REMOTE_DNS_TRANSPORT_LABEL_KEYS[value]}Desc`),
+          }))}
+        />
+      </Panel>
+
+      <Panel
         title={t('settings.network.tunDnsQueryStrategy')}
         desc={t('settings.network.tunDnsQueryStrategyHint')}
         locked={locked}
@@ -247,6 +268,14 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
             },
           ]}
         />
+        <RowGroup>
+          <SwitchRow
+            label={t('settings.network.fakeDns')}
+            hint={t('settings.network.fakeDnsHint')}
+            checked={settings.fakeDns}
+            onChange={(value) => update('fakeDns', value)}
+          />
+        </RowGroup>
       </Panel>
 
       <Panel title={t('mobile.settings.tunnel')} locked={locked}>
