@@ -470,7 +470,7 @@
         "muxEnabled": "TCP Mux",
         "muxEnabledHint": "TCP bağlantılarını çoğullayın. Gecikmeyi azaltır ancak indirmeler için aktarım hızını düşürebilir.",
         "muxConcurrency": "Mux eşzamanlılığı",
-        "muxConcurrencyHint": "Mux bağlantısı başına maksimum alt bağlantı (1–128).",
+        "muxConcurrencyHint": "Mux bağlantısı başına maksimum alt bağlantı (1–1024).",
         "xhttpMaxConnections": "XHTTP maksimum bağlantılar",
         "xhttpMaxConnectionsHint": "XHTTP için paralel TCP bağlantıları (xmux.maxConnections, 1–16). Varsayılan 3, Xray 26.7.28+ ile eşleşir; sunucu yetersiz kalıyorsa artırın.",
         "remoteDns": "Uzak DNS",

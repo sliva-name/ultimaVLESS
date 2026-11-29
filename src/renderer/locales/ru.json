@@ -478,7 +478,7 @@
         "muxEnabled": "TCP Mux",
         "muxEnabledHint": "Мультиплексирование TCP-соединений. Снижает задержки, но может уменьшить скорость загрузки.",
         "muxConcurrency": "Параллельность Mux",
-        "muxConcurrencyHint": "Максимум подключений на одно Mux-соединение (1–128).",
+        "muxConcurrencyHint": "Максимум подключений на одно Mux-соединение (1–1024).",
         "xhttpMaxConnections": "Макс. соединений XHTTP",
         "xhttpMaxConnectionsHint": "Параллельные TCP-соединения для XHTTP (xmux.maxConnections, 1–16). По умолчанию 3 — как в Xray 26.7.28+; увеличьте, если сервер «голодает» по соединениям.",
         "remoteDns": "Удалённый DNS",

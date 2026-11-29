@@ -470,7 +470,7 @@
         "muxEnabled": "TCP Mux",
         "muxEnabledHint": "Multiplex TCP connections. Reduces latency but may lower throughput for downloads.",
         "muxConcurrency": "Mux concurrency",
-        "muxConcurrencyHint": "Max sub-connections per Mux link (1–128).",
+        "muxConcurrencyHint": "Max sub-connections per Mux link (1–1024).",
         "xhttpMaxConnections": "XHTTP max connections",
         "xhttpMaxConnectionsHint": "Parallel TCP links for XHTTP (xmux.maxConnections, 1–16). Default 3 matches Xray 26.7.28+; raise if the server feels starved.",
         "remoteDns": "Remote DNS",

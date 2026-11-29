@@ -39,6 +39,19 @@ describe('normalizePerformanceSettings', () => {
     ).toBe(16);
   });
 
+  it('clamps Mux concurrency to 1–1024, as Xray reuses a link 1024 times', () => {
+    expect(normalizePerformanceSettings({}).muxConcurrency).toBe(8);
+    expect(
+      normalizePerformanceSettings({ muxConcurrency: 512 }).muxConcurrency,
+    ).toBe(512);
+    expect(
+      normalizePerformanceSettings({ muxConcurrency: 0 }).muxConcurrency,
+    ).toBe(1);
+    expect(
+      normalizePerformanceSettings({ muxConcurrency: 5000 }).muxConcurrency,
+    ).toBe(1024);
+  });
+
   it('clamps TUN MTU and accepts Xray DNS query strategies', () => {
     expect(normalizePerformanceSettings({}).tunMtu).toBe(TUN_MTU_DEFAULT);
     expect(normalizePerformanceSettings({}).tunDnsQueryStrategy).toBe(

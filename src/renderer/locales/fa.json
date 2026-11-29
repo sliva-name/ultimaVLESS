@@ -470,7 +470,7 @@
         "muxEnabled": "TCP Mux",
         "muxEnabledHint": "چندگانه‌سازی اتصالات TCP. تأخیر را کاهش می‌دهد اما ممکن است توان عملیاتی دانلودها را کاهش دهد.",
         "muxConcurrency": "همزمانی Mux",
-        "muxConcurrencyHint": "حداکثر زیراتصال‌ها در هر لینک Mux (1–128).",
+        "muxConcurrencyHint": "حداکثر زیراتصال‌ها در هر لینک Mux (1–1024).",
         "xhttpMaxConnections": "حداکثر اتصالات XHTTP",
         "xhttpMaxConnectionsHint": "لینک‌های TCP موازی برای XHTTP (xmux.maxConnections، 1–16). پیش‌فرض 3 با Xray 26.7.28+ مطابقت دارد؛ اگر سرور دچار کمبود درخواست شد، آن را افزایش دهید.",
         "remoteDns": "DNS از راه دور",

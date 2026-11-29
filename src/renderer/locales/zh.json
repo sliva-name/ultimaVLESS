@@ -466,7 +466,7 @@
         "muxEnabled": "TCP Mux",
         "muxEnabledHint": "多路复用 TCP 连接。减少延迟，但可能会降低下载的吞吐量。",
         "muxConcurrency": "Mux 并发数",
-        "muxConcurrencyHint": "每个 Mux 链接的最大子连接数 (1–128)。",
+        "muxConcurrencyHint": "每个 Mux 链接的最大子连接数 (1–1024)。",
         "xhttpMaxConnections": "XHTTP 最大连接数",
         "xhttpMaxConnectionsHint": "XHTTP 的并行 TCP 链接 (xmux.maxConnections, 1–16)。默认值 3 匹配 Xray 26.7.28+；如果服务器感觉资源不足，请提高此值。",
         "remoteDns": "远程 DNS",

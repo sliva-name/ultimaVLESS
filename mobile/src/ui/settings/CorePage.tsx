@@ -68,7 +68,7 @@ export const CorePage: React.FC<{ net: NetworkSettings; locked: boolean }> = ({
               hint={t('settings.network.muxConcurrencyHint')}
               value={settings.muxConcurrency}
               min={1}
-              max={128}
+              max={1024}
               onChange={(value) => update('muxConcurrency', value)}
             />
           )}
