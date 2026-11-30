@@ -127,13 +127,16 @@ describe('LoggerService sessions', () => {
       return realStatSync(target, options as any);
     }) as typeof fs.statSync);
 
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       for (let i = 0; i < 50; i += 1) {
         logger.info('Test', `line-${i}`);
       }
       await logger.flush();
+      expect(errorSpy).toHaveBeenCalled();
     } finally {
       statSpy.mockRestore();
+      errorSpy.mockRestore();
     }
 
     const content = fs.readFileSync(logPath, 'utf8');

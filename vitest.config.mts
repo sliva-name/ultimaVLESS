@@ -35,6 +35,7 @@ export default defineConfig({
         test: {
           name: 'jsdom',
           environment: 'jsdom',
+          pool: 'vmThreads',
           include: [
             'src/renderer/**/*.test.ts',
             'src/renderer/**/*.test.tsx',
