@@ -35,7 +35,6 @@ export default defineConfig({
         test: {
           name: 'jsdom',
           environment: 'jsdom',
-          isolate: false,
           include: [
             'src/renderer/**/*.test.ts',
             'src/renderer/**/*.test.tsx',
