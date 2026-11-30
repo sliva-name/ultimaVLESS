@@ -101,6 +101,36 @@ describe('http:// and https:// proxy links', () => {
     ).toEqual(['http://u:p@px.example.com:8080#A']);
   });
 
+  // v7.29.0 lost these: the whole https:// URL was matched as one candidate
+  // and dropped, the link inside it with it.
+  it('still finds proxy links inside another URL', () => {
+    const vless =
+      'vless://3c1a510c-3862-4e0f-b007-786b0146fc14@nl.example.net:443%3Fsecurity%3Dtls%23S';
+    expect(
+      extractSupportedLinks(
+        [
+          `https://t.me/share/url?url=${vless}`,
+          'and https://sub.example.com/x?link=trojan://p@tj.example.com:443#T',
+          'then http://u:p@px.example.com:8080#Office',
+        ].join(' '),
+      ),
+    ).toEqual([
+      vless,
+      'trojan://p@tj.example.com:443#T',
+      'http://u:p@px.example.com:8080#Office',
+    ]);
+  });
+
+  it('keeps a URL inside a proxy link part of that link', () => {
+    expect(
+      extractSupportedLinks(
+        'trojan://p@tj.example.com:443#see-http://u:p@px.example.com:8080',
+      ),
+    ).toEqual([
+      'trojan://p@tj.example.com:443#see-http://u:p@px.example.com:8080',
+    ]);
+  });
+
   it('fragments the TLS handshake of an HTTPS proxy, from a link or JSON', () => {
     const perf = {
       ...DEFAULT_PERFORMANCE_SETTINGS,

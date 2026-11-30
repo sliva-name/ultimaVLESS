@@ -218,10 +218,26 @@ const LINK_SCHEMES = [
   'https',
 ] as const;
 
+/** Up to whitespace or a common HTML delimiter, so links in markup stay valid. */
+const LINK_BODY = '[^\\s<>"\'`]+';
+
+/**
+ * Proxy links, wherever they stand, also inside another URL
+ * (`https://t.me/share/url?url=vless://…`). Longer schemes first: `socks5h`
+ * before `socks5`, `vmess` before its tail `ss`.
+ */
 const LINK_PATTERN = new RegExp(
-  `(?:${[...LINK_SCHEMES].sort((a, b) => b.length - a.length).join('|')}):\\/\\/[^\\s<>"'\`]+`,
+  `(?:${LINK_SCHEMES.filter((scheme) => scheme !== 'http' && scheme !== 'https')
+    .sort((a, b) => b.length - a.length)
+    .join('|')}):\\/\\/${LINK_BODY}`,
   'gi',
 );
+
+/**
+ * HTTP proxy candidates, matched on their own: in the pattern above a whole
+ * `https://` URL would swallow the links inside it and then be dropped.
+ */
+const HTTP_LINK_PATTERN = new RegExp(`https?:\\/\\/${LINK_BODY}`, 'gi');
 
 function linkScheme(link: string): string {
   const end = link.indexOf('://');
@@ -265,19 +281,31 @@ export function containsHappEncryptedLink(input: string): boolean {
   return HAPP_ENCRYPTED_LINK.test(input);
 }
 
-export function extractSupportedLinks(input: string): string[] {
-  // Stop before common HTML delimiters so links embedded in markup are still valid.
-  const matches = input.match(LINK_PATTERN);
-  if (!matches) return [];
+function trimLinkEnd(link: string): string {
+  return link
+    .replace(/(?:&quot;|&apos;|&#34;|&#39;)+$/gi, '')
+    .replace(/[)\],.;]+$/g, '')
+    .trim();
+}
 
-  return matches
-    .map((link) =>
-      link
-        .replace(/(?:&quot;|&apos;|&#34;|&#39;)+$/gi, '')
-        .replace(/[)\],.;]+$/g, '')
-        .trim(),
-    )
-    .filter((link) => isSupportedLink(link));
+export function extractSupportedLinks(input: string): string[] {
+  const found: Array<{ at: number; link: string }> = [];
+  const taken: Array<[number, number]> = [];
+  for (const match of input.matchAll(LINK_PATTERN)) {
+    const link = trimLinkEnd(match[0]);
+    if (!isSupportedLink(link)) continue;
+    found.push({ at: match.index, link });
+    taken.push([match.index, match.index + match[0].length]);
+  }
+  for (const match of input.matchAll(HTTP_LINK_PATTERN)) {
+    // Text inside a proxy link (its #name, say) is not a proxy of its own.
+    if (taken.some(([from, to]) => match.index >= from && match.index < to)) {
+      continue;
+    }
+    const link = trimLinkEnd(match[0]);
+    if (isSupportedLink(link)) found.push({ at: match.index, link });
+  }
+  return found.sort((a, b) => a.at - b.at).map((entry) => entry.link);
 }
 
 const LINK_TRANSPORTS: readonly string[] = [
