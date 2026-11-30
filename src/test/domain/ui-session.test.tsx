@@ -1,7 +1,8 @@
 /* @vitest-environment jsdom */
 import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import '@/renderer/i18n';
 import {
   AppSnapshotProvider,
   useAppSnapshotContext,
@@ -209,34 +210,40 @@ describe('renderer session view', () => {
   });
 
   it('rolls back optimistic selection when persistence fails', async () => {
-    const serverA = makeServer({ uuid: 'server-a' });
-    const serverB = makeServer({ uuid: 'server-b' });
-    const electronApi = createElectronApiMock();
-    electronApi.getAppSnapshot.mockResolvedValue(
-      makeAppSnapshot({
-        servers: [serverA, serverB],
-        selectedServerId: serverA.uuid,
-      }),
-    );
-    electronApi.setSelectedServerId.mockRejectedValue(new Error('boom'));
-    installElectronApiMock(electronApi);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const serverA = makeServer({ uuid: 'server-a' });
+      const serverB = makeServer({ uuid: 'server-b' });
+      const electronApi = createElectronApiMock();
+      electronApi.getAppSnapshot.mockResolvedValue(
+        makeAppSnapshot({
+          servers: [serverA, serverB],
+          selectedServerId: serverA.uuid,
+        }),
+      );
+      electronApi.setSelectedServerId.mockRejectedValue(new Error('boom'));
+      installElectronApiMock(electronApi);
 
-    const { result } = renderHook(() => useAppSnapshotContext(), { wrapper });
-    await waitFor(() =>
-      expect(result.current.selectedServer?.uuid).toBe(serverA.uuid),
-    );
+      const { result } = renderHook(() => useAppSnapshotContext(), { wrapper });
+      await waitFor(() =>
+        expect(result.current.selectedServer?.uuid).toBe(serverA.uuid),
+      );
 
-    act(() => {
-      result.current.selectServer(serverB);
-    });
-    expect(result.current.selectedServer?.uuid).toBe(serverB.uuid);
+      act(() => {
+        result.current.selectServer(serverB);
+      });
+      expect(result.current.selectedServer?.uuid).toBe(serverB.uuid);
 
-    await waitFor(() =>
-      expect(result.current.selectedServer?.uuid).toBe(serverA.uuid),
-    );
-    expect(result.current.connectionError).toBe(
-      'Failed to persist selected server',
-    );
+      await waitFor(() =>
+        expect(result.current.selectedServer?.uuid).toBe(serverA.uuid),
+      );
+      expect(result.current.connectionError).toBe(
+        'Failed to persist selected server',
+      );
+      expect(errorSpy).toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('highlights the clicked row when two catalog servers share a uuid', async () => {

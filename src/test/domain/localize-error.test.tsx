@@ -147,7 +147,7 @@ describe('error card under the ring', () => {
       },
     });
 
-  it('shows a main-process error in the UI language and offers proxy mode', () => {
+  it('shows a main-process error in the UI language and offers proxy mode', async () => {
     const onModeChange = vi.fn();
     render(
       <Stage
@@ -162,7 +162,7 @@ describe('error card under the ring', () => {
       />,
     );
     expect(
-      screen.getByText(
+      await screen.findByText(
         'Для режима TUN нужны права администратора. Подтвердите запрос UAC или запустите UltimaVLESS от имени администратора.',
       ),
     ).toBeInTheDocument();
@@ -176,7 +176,7 @@ describe('error card under the ring', () => {
     expect(onModeChange).toHaveBeenCalledWith('proxy');
   });
 
-  it('turns the ring into "no network" instead of a card when there is no route', () => {
+  it('turns the ring into "no network" instead of a card when there is no route', async () => {
     render(
       <Stage
         snapshot={failed('proxy')}
@@ -189,7 +189,7 @@ describe('error card under the ring', () => {
         onOpenDiagnostics={() => undefined}
       />,
     );
-    expect(screen.getByText('Нет сети')).toBeInTheDocument();
+    expect(await screen.findByText('Нет сети')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(
       screen.getByRole('button', { name: 'Подключить' }),
