@@ -99,7 +99,7 @@ export function useServerDetails(
   const [copyFailed, setCopyFailed] = useState(false);
   const [chainSaving, setChainSaving] = useState(false);
   const [chainFailed, setChainFailed] = useState(false);
-  const copiedTimer = useRef<number | undefined>(undefined);
+  const copiedTimerRef = useRef<number | undefined>(undefined);
 
   // Another server, or the card closed: forget the keys and hide them again.
   const [shownId, setShownId] = useState(serverId);
@@ -129,7 +129,7 @@ export function useServerDetails(
     };
   }, [serverId]);
 
-  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
+  useEffect(() => () => window.clearTimeout(copiedTimerRef.current), []);
 
   const copy = useCallback(
     async (what: 'link' | 'config') => {
@@ -141,8 +141,8 @@ export function useServerDetails(
       try {
         await writeText(text);
         setCopied(what);
-        window.clearTimeout(copiedTimer.current);
-        copiedTimer.current = window.setTimeout(() => setCopied(null), 2000);
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = window.setTimeout(() => setCopied(null), 2000);
       } catch (error) {
         console.error('Failed to copy server details', error);
         setCopied(null);

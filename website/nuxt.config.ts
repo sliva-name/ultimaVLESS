@@ -1,15 +1,19 @@
 import tailwindcss from '@tailwindcss/vite';
 
 const siteUrl =
-  process.env.NUXT_PUBLIC_SITE_URL ?? 'https://sliva-name.github.io/ultimaVLESS';
+  process.env.NUXT_PUBLIC_SITE_URL ??
+  'https://sliva-name.github.io/ultimaVLESS';
 const sitePath = new URL(siteUrl).pathname;
 const baseURL =
   process.env.NUXT_APP_BASE_URL ??
   (sitePath === '/' ? '/' : `${sitePath.replace(/\/$/, '')}/`);
 
 export default defineNuxtConfig({
-  compatibilityDate: '2026-06-14',
+  compatibilityDate: '2026-11-30',
   devtools: { enabled: true },
+  experimental: {
+    staticRoutes: true,
+  },
   css: [
     '@fontsource-variable/inter',
     '@fontsource-variable/jetbrains-mono',
@@ -32,7 +36,11 @@ export default defineNuxtConfig({
       charset: 'utf-8',
       viewport: 'width=device-width, initial-scale=1',
       link: [
-        { rel: 'icon', type: 'image/svg+xml', href: `${baseURL}brand/logo.svg` },
+        {
+          rel: 'icon',
+          type: 'image/svg+xml',
+          href: `${baseURL}brand/logo.svg`,
+        },
         { rel: 'apple-touch-icon', href: `${baseURL}brand/logo.svg` },
       ],
       meta: [

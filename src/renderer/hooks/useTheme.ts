@@ -39,7 +39,7 @@ function systemTheme(): WindowTheme {
  * native window buttons are recolored to match.
  */
 export function useTheme() {
-  const [preference, setPreferenceState] =
+  const [preference, setPreference] =
     useState<ThemePreference>(readThemePreference);
   const system = useSyncExternalStore(subscribeSystemTheme, systemTheme);
   const resolved: WindowTheme = preference === 'system' ? system : preference;
@@ -51,14 +51,14 @@ export function useTheme() {
     });
   }, [resolved]);
 
-  const setPreference = useCallback((next: ThemePreference) => {
+  const updatePreference = useCallback((next: ThemePreference) => {
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // Applies for this session only.
     }
-    setPreferenceState(next);
+    setPreference(next);
   }, []);
 
-  return { preference, resolved, setPreference };
+  return { preference, resolved, setPreference: updatePreference };
 }

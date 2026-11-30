@@ -1,7 +1,7 @@
 import React, {
   createContext,
+  use,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -376,15 +376,11 @@ export function AppSnapshotProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return (
-    <AppSnapshotContext.Provider value={value}>
-      {children}
-    </AppSnapshotContext.Provider>
-  );
+  return <AppSnapshotContext value={value}>{children}</AppSnapshotContext>;
 }
 
 export function useAppSnapshotContext(): AppSnapshotContextValue {
-  const value = useContext(AppSnapshotContext);
+  const value = use(AppSnapshotContext);
   if (!value) {
     throw new Error(
       'useAppSnapshotContext must be used within AppSnapshotProvider',

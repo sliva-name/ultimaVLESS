@@ -12,11 +12,11 @@
     "apk:release": "npm run sync && node scripts/gradle.mjs assembleRelease"
   },
   "dependencies": {
-    "@capacitor/android": "8.5.3",
-    "@capacitor/core": "8.5.3",
+    "@capacitor/android": "8.6.3",
+    "@capacitor/core": "8.6.3",
     "buffer": "6.0.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.5.3"
+    "@capacitor/cli": "8.6.3"
   }
 }

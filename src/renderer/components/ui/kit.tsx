@@ -539,7 +539,7 @@ export const MbpsField: React.FC<MbpsFieldProps> = ({
   onChange,
 }) => {
   const text = (mbps: number) => (mbps > 0 ? String(mbps) : '');
-  const [draft, setDraft] = useState(text(value));
+  const [draft, setDraft] = useState(() => text(value));
   // A reset or a discard replaces the value from outside.
   const [shown, setShown] = useState(value);
   if (shown !== value) {

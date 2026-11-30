@@ -109,11 +109,11 @@ export const ServerDetailsDialog: React.FC<ServerDetailsDialogProps> = ({
               </div>
               <div className="min-h-0 overflow-y-auto px-5 pb-3">
                 <dl className="m-0 flex flex-col">
-                  {details.fields.map((field, index) => {
+                  {details.fields.map((field) => {
                     const shown = !field.secret || view.revealed;
                     return (
                       <div
-                        key={`${field.key}-${index}`}
+                        key={`${field.key}:${field.value}`}
                         className="min-h-7 py-1 box-border flex items-start justify-between gap-4 border-b border-line last:border-b-0"
                       >
                         <dt className="shrink-0 text-xs leading-5 text-fg3">

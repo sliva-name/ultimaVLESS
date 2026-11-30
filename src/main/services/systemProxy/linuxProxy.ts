@@ -122,6 +122,7 @@ export class LinuxProxyAdapter {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(
         `Failed to enable Linux system proxy via gsettings: ${message}`,
+        { cause: error },
       );
     }
   }
@@ -140,6 +141,7 @@ export class LinuxProxyAdapter {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(
         `Failed to disable Linux system proxy via gsettings: ${message}`,
+        { cause: error },
       );
     }
   }

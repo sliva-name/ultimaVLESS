@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite';
 import { defineConfig, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/postcss';
+import tailwindcss from '@tailwindcss/vite';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -79,11 +79,18 @@ function androidPlatformPlugin(): Plugin {
     enforce: 'pre',
     async resolveId(source, importer, options) {
       if (source.startsWith('@desktop/')) {
-        return this.resolve(
+        const resolved = await this.resolve(
           path.join(desktopSrc, source.slice('@desktop/'.length)),
           importer,
           { ...options, skipSelf: true },
         );
+        if (!resolved) return null;
+        return resolved.id.includes('?')
+          ? resolved
+          : { ...resolved, id: `${resolved.id}?desktop` };
+      }
+      if (source.includes('?desktop')) {
+        return this.resolve(source, importer, { ...options, skipSelf: true });
       }
       const resolved = await this.resolve(source, importer, {
         ...options,
@@ -91,6 +98,13 @@ function androidPlatformPlugin(): Plugin {
       });
       if (!resolved) return null;
       const replacement = overrideById.get(normalizeId(resolved.id));
+      if (
+        replacement &&
+        importer &&
+        normalizeId(replacement) === normalizeId(importer)
+      ) {
+        return resolved;
+      }
       return replacement ?? resolved;
     },
   };
@@ -140,10 +154,7 @@ export default defineConfig({
     ],
     dedupe: ['react', 'react-dom', 'i18next', 'react-i18next'],
   },
-  css: {
-    postcss: { plugins: [tailwindcss()] },
-  },
-  plugins: [androidPlatformPlugin(), cspMetaPlugin(), react()],
+  plugins: [androidPlatformPlugin(), cspMetaPlugin(), tailwindcss(), react()],
   server: {
     port: 5174,
     strictPort: true,

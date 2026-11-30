@@ -232,7 +232,7 @@ export const DiagnosticsPage: React.FC = () => {
       <Panel title={t('settings.diagnostics.recentEvents')}>
         {recentEvents.length > 0 ? (
           <RowGroup>
-            {recentEvents.map((event, index) => {
+            {recentEvents.map((event) => {
               const look = EVENT_LOOKS[event.type];
               const title =
                 (event.message && localize(event.message)) ||
@@ -241,7 +241,7 @@ export const DiagnosticsPage: React.FC = () => {
                 });
               return (
                 <Row
-                  key={index}
+                  key={event.id}
                   tile={<Tile icon={look.icon} tone={look.tone} />}
                   label={title}
                   hint={event.server?.name}

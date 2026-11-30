@@ -172,10 +172,8 @@ export const VirtualizedServerList: React.FC<VirtualizedServerListProps> = ({
   if (!shouldVirtualize) {
     return (
       <div className="flex flex-col gap-0.5">
-        {servers.map((server, index) => (
-          <React.Fragment key={`${server.uuid}:${index}`}>
-            {renderRow(server)}
-          </React.Fragment>
+        {servers.map((server) => (
+          <React.Fragment key={server.uuid}>{renderRow(server)}</React.Fragment>
         ))}
       </div>
     );
@@ -194,9 +192,9 @@ export const VirtualizedServerList: React.FC<VirtualizedServerListProps> = ({
         <div style={{ height: topSpacer }} aria-hidden />
         {/* No gap utilities here: each row carries its own fixed height with
             a padding-bottom gap so windowing math matches the rendered DOM. */}
-        {visibleServers.map((server, offset) => (
+        {visibleServers.map((server) => (
           <div
-            key={`${server.uuid}:${startIndex + offset}`}
+            key={server.uuid}
             style={{ height: SERVER_ITEM_ESTIMATED_HEIGHT_PX }}
             className="pb-0.5"
           >
