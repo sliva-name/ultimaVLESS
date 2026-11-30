@@ -11,6 +11,22 @@ function getReleaseName(): string {
   return `ultima-vless-client@${app.getVersion()}`;
 }
 
+const PII_DENY_LIST = ['forwarded', '-ip', 'remote-', 'via', '-user'];
+
+const SENTRY_DATA_COLLECTION = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: {
+    request: { deny: PII_DENY_LIST },
+    response: { deny: PII_DENY_LIST },
+  },
+  httpBodies: [],
+  urlQueryParams: { deny: PII_DENY_LIST },
+  genAI: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  graphQL: { document: false, variables: false },
+};
+
 export function initMainSentry(): boolean {
   if (sentryInitialized) {
     return true;
@@ -27,6 +43,12 @@ export function initMainSentry(): boolean {
     enabled: true,
     environment: DEFAULT_ENVIRONMENT,
     release: getReleaseName(),
+    // Protocol IPC requires registration before app 'ready'; fall back to
+    // Classic IPC if an elevated relaunch waited past ready before init.
+    ...(app.isReady() ? { ipcMode: Sentry.IPCMode.Classic } : {}),
+    // Sentry Electron v8 collects IP addresses, cookies and HTTP bodies by
+    // default; opt out so VPN users' network metadata is never sent.
+    dataCollection: SENTRY_DATA_COLLECTION,
     initialScope: {
       tags: {
         process: 'main',

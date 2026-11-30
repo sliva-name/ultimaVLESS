@@ -445,11 +445,10 @@ async function buildWindow(): Promise<BrowserWindow> {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
-      // The preload bundle exposes the typed Electron bridge via contextBridge.
-      // Keeping Node integration off and context isolation on preserves the
-      // renderer boundary; sandboxed preload breaks the bridge in dev/prod
-      // because the bundled CJS preload relies on Electron's preload require.
-      sandbox: false,
+      // Preload is bundled into a single CJS file that only calls
+      // require('electron'). Keeping the renderer sandboxed strengthens
+      // isolation and uses Electron 45's fast sandboxed preload path.
+      sandbox: true,
     },
     titleBarStyle: 'hidden',
     // The renderer switches the colors when the light theme is on.
@@ -752,6 +751,10 @@ async function bootstrap(): Promise<void> {
     void handleActivationRequest('second-instance');
   });
 
+  // Must run before app.whenReady() so @sentry/electron can register its
+  // privileged IPC protocol scheme when SENTRY_DSN is configured.
+  initMainSentry();
+
   await app.whenReady();
 
   // Holding the lock does not prove we are alone: UIPI hides an elevated
@@ -771,7 +774,6 @@ async function bootstrap(): Promise<void> {
     void handleActivationRequest('activation-request');
   });
   beginSessionLogs();
-  initMainSentry();
   logStartupStep('App ready event', { relaunchedElevated });
   registerPowerMonitor();
 

@@ -155,7 +155,7 @@ export class XrayService extends EventEmitter {
       const message = e instanceof Error ? e.message : String(e);
       this.markFailed(message);
       logger.error('XrayService', 'Native core failed to start', { message });
-      throw new Error(message);
+      throw new Error(message, { cause: e });
     }
     this.running = true;
     // The native side keeps the session it already runs, and its start time:

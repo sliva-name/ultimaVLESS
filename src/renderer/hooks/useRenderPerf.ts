@@ -19,6 +19,6 @@ export function useRenderPerf(componentName: string, deps: unknown[]): void {
       const durationMs = Math.round(endedAt - startedAt);
       perfMark('Renderer', `${componentName} commit`, { durationMs });
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dep snapshot
+    // eslint-disable-next-line @eslint-react/exhaustive-deps -- intentional dep snapshot
   }, deps);
 }

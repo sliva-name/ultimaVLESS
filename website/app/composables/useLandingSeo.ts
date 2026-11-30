@@ -6,7 +6,8 @@ export const useLandingSeo = () => {
   const pageUrl = `${siteUrl}/`;
   // PNG, not SVG: Telegram, VK and X do not show SVG previews.
   const ogImage = `${siteUrl}/og.png`;
-  const ogImageAlt = 'UltimaVLESS — бесплатный VPN-клиент на Xray для Windows, macOS, Linux и Android';
+  const ogImageAlt =
+    'UltimaVLESS — бесплатный VPN-клиент на Xray для Windows, macOS, Linux и Android';
 
   if (import.meta.server) {
     useSeoMeta({
@@ -32,45 +33,45 @@ export const useLandingSeo = () => {
       twitterImage: ogImage,
       twitterImageAlt: ogImageAlt,
     });
-  }
 
-  useHead({
-    link: [{ rel: 'canonical', href: pageUrl }],
-    script: [
-      {
-        type: 'application/ld+json',
-        innerHTML: JSON.stringify([
-          {
-            '@context': 'https://schema.org',
-            '@type': 'SoftwareApplication',
-            name: 'UltimaVLESS',
-            applicationCategory: 'SecurityApplication',
-            operatingSystem: 'Windows, macOS, Linux, Android',
-            description: seo.description,
-            offers: {
-              '@type': 'Offer',
-              price: '0',
-              priceCurrency: 'USD',
-            },
-            downloadUrl: siteLinks.download,
-            codeRepository: siteLinks.repository,
-            license: `${siteLinks.repository}/blob/main/LICENSE`,
-            featureList: features.map((feature) => feature.title),
-          },
-          {
-            '@context': 'https://schema.org',
-            '@type': 'FAQPage',
-            mainEntity: faq.map((item) => ({
-              '@type': 'Question',
-              name: item.question,
-              acceptedAnswer: {
-                '@type': 'Answer',
-                text: item.answer,
+    useHead({
+      link: [{ rel: 'canonical', href: pageUrl }],
+      script: [
+        {
+          type: 'application/ld+json',
+          innerHTML: JSON.stringify([
+            {
+              '@context': 'https://schema.org',
+              '@type': 'SoftwareApplication',
+              name: 'UltimaVLESS',
+              applicationCategory: 'SecurityApplication',
+              operatingSystem: 'Windows, macOS, Linux, Android',
+              description: seo.description,
+              offers: {
+                '@type': 'Offer',
+                price: '0',
+                priceCurrency: 'USD',
               },
-            })),
-          },
-        ]),
-      },
-    ],
-  });
+              downloadUrl: siteLinks.download,
+              codeRepository: siteLinks.repository,
+              license: `${siteLinks.repository}/blob/main/LICENSE`,
+              featureList: features.map((feature) => feature.title),
+            },
+            {
+              '@context': 'https://schema.org',
+              '@type': 'FAQPage',
+              mainEntity: faq.map((item) => ({
+                '@type': 'Question',
+                name: item.question,
+                acceptedAnswer: {
+                  '@type': 'Answer',
+                  text: item.answer,
+                },
+              })),
+            },
+          ]),
+        },
+      ],
+    });
+  }
 };

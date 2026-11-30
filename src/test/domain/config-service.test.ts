@@ -4,7 +4,7 @@ import { getAppStore } from '@/main/infrastructure/persistence/appStore';
 import { DEFAULT_PERFORMANCE_SETTINGS } from '@/shared/types';
 
 /** An app-config.json kept in memory across "relaunches". */
-function useMemoryStore(initial: Record<string, unknown> = {}) {
+function createMemoryStore(initial: Record<string, unknown> = {}) {
   const values = new Map<string, unknown>(Object.entries(initial));
   const store = getAppStore() as unknown as { get: Mock; set: Mock };
   store.get.mockImplementation((key: string) => values.get(key));
@@ -16,7 +16,7 @@ function useMemoryStore(initial: Record<string, unknown> = {}) {
 
 describe('real delay as the default ping method', () => {
   it('moves the stored TCP default to real delay once', () => {
-    const values = useMemoryStore({
+    const values = createMemoryStore({
       performanceSettings: {
         ...DEFAULT_PERFORMANCE_SETTINGS,
         bypassDomains: ['example.com'],
@@ -40,7 +40,7 @@ describe('real delay as the default ping method', () => {
   });
 
   it('starts fresh installs on real delay', () => {
-    useMemoryStore();
+    createMemoryStore();
     expect(new ConfigService().getPerformanceSettings().pingMethod).toBe(
       'real',
     );
@@ -49,7 +49,7 @@ describe('real delay as the default ping method', () => {
 
 describe('auto-switch toggle persistence', () => {
   it('is on for configs that never stored it and survives a relaunch', () => {
-    const values = useMemoryStore();
+    const values = createMemoryStore();
 
     const config = new ConfigService();
     expect(config.getAutoSwitchingEnabled()).toBe(true);

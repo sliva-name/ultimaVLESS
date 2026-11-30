@@ -201,9 +201,15 @@ export const Menu: React.FC<MenuProps> = ({
         ) : (
           items.map((entry, position) => {
             if (entry === MenuSeparator) {
+              const nextEntry = items[position + 1];
+              const prevEntry = items[position - 1];
+              const anchor =
+                (nextEntry && nextEntry !== MenuSeparator && nextEntry.label) ||
+                (prevEntry && prevEntry !== MenuSeparator && prevEntry.label) ||
+                'end';
               return (
                 <span
-                  key={`separator-${position}`}
+                  key={`separator:${anchor}`}
                   role="separator"
                   className="block h-px my-1 mx-2 bg-line2"
                 />

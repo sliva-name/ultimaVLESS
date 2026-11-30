@@ -54,6 +54,7 @@ export function getAppStore(): Store<AppStoreSchema> {
   }
   appStore = new Store<AppStoreSchema>({
     name: 'app-config',
+    cache: true,
     defaults: {
       subscriptions: [],
       manualLinksInput: '',
@@ -95,7 +96,10 @@ function migrateLegacySubscriptionUrl(store: Store<AppStoreSchema>): void {
         { redactedUrl: redactUrl(migratedUrl) },
       );
     }
-  } else if (!store.get('subscriptions') || store.get('subscriptions').length === 0) {
+  } else if (
+    !store.get('subscriptions') ||
+    store.get('subscriptions').length === 0
+  ) {
     store.set('subscriptions', [
       {
         id: randomUUID(),
@@ -106,5 +110,5 @@ function migrateLegacySubscriptionUrl(store: Store<AppStoreSchema>): void {
     ]);
   }
 
-  (store as unknown as { delete: (key: string) => void }).delete('subscriptionUrl');
+  store.delete('subscriptionUrl');
 }

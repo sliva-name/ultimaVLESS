@@ -5,18 +5,26 @@ interface UseSettingsMonitorOptions {
   isOpen: boolean;
 }
 
+export interface RecordedMonitorEvent extends ConnectionMonitorEvent {
+  id: number;
+}
+
+let nextMonitorEventId = 1;
+
 /** Probe event log only. Status/policy live on the app snapshot. */
 export function useSettingsMonitor({ isOpen }: UseSettingsMonitorOptions) {
-  const [recentEvents, setRecentEvents] = useState<ConnectionMonitorEvent[]>(
-    [],
-  );
+  const [recentEvents, setRecentEvents] = useState<RecordedMonitorEvent[]>([]);
 
   useEffect(() => {
     if (!isOpen) return;
 
     const removeMonitorListener = window.electronAPI.onConnectionMonitorEvent(
       (event: ConnectionMonitorEvent) => {
-        setRecentEvents((prev) => [event, ...prev].slice(0, 10));
+        const recorded: RecordedMonitorEvent = {
+          ...event,
+          id: nextMonitorEventId++,
+        };
+        setRecentEvents((prev) => [recorded, ...prev].slice(0, 10));
       },
     );
 

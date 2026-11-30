@@ -16,6 +16,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import type { VlessConfig } from '@/shared/types';
 import type { AppSnapshot, ConnectionMonitorEvent } from '@/shared/ipc';
+import type { RecordedMonitorEvent } from '@/renderer/hooks/useSettingsMonitor';
 import { PRIMARY_RUNTIME_PORTS } from '@/shared/constants';
 import { localizeError } from '@/shared/localizeError';
 import { useDiagnosticsActions } from '@/renderer/hooks/useDiagnosticsActions';
@@ -65,7 +66,7 @@ const EVENT_LOOKS: Record<
 interface DiagnosticsPageProps {
   servers: VlessConfig[];
   snapshot: AppSnapshot;
-  recentEvents: ConnectionMonitorEvent[];
+  recentEvents: RecordedMonitorEvent[];
 }
 
 /** Core and connection health, auto-switching and the logs. */
@@ -233,7 +234,7 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
       {recentEvents.length > 0 && (
         <Panel title={t('settings.diagnostics.recentEvents')}>
           <RowGroup>
-            {recentEvents.map((event, index) => {
+            {recentEvents.map((event) => {
               const look = EVENT_LOOKS[event.type] ?? EVENT_LOOKS.error;
               const label =
                 (event.message && localize(event.message)) ||
@@ -243,7 +244,7 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
               const server = event.server?.name;
               return (
                 <Row
-                  key={index}
+                  key={event.id}
                   tile={<Tile icon={look.icon} tone={look.tone} />}
                   label={label}
                   wrap

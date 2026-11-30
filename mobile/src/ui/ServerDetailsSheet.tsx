@@ -119,11 +119,11 @@ const DetailsBody: React.FC<{
           )}
         </div>
         <dl className="m-0 flex flex-col">
-          {details.fields.map((field, index) => {
+          {details.fields.map((field) => {
             const shown = !field.secret || view.revealed;
             return (
               <div
-                key={`${field.key}-${index}`}
+                key={`${field.key}:${field.value}`}
                 className="min-h-11 py-2.5 box-border flex items-start justify-between gap-4 border-b border-line"
               >
                 <dt className="shrink-0 text-[13px] leading-5 text-fg3">

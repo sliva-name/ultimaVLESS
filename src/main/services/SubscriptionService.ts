@@ -419,7 +419,7 @@ export class SubscriptionService {
       throw new Error('Invalid Base64 response');
     }
 
-    let decoded = '';
+    let decoded: string;
     try {
       decoded = decode(cleanBase64);
       logger.info('SubscriptionService', 'Decoded base64', {

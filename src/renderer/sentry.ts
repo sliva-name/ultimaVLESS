@@ -22,6 +22,16 @@ export function initRendererSentry(): boolean {
     enabled: true,
     environment: import.meta.env.MODE,
     release: getReleaseName(),
+    dataCollection: {
+      userInfo: false,
+      cookies: false,
+      httpHeaders: {
+        request: { deny: ['forwarded', '-ip', 'remote-', 'via', '-user'] },
+        response: { deny: ['forwarded', '-ip', 'remote-', 'via', '-user'] },
+      },
+      httpBodies: [],
+      urlQueryParams: { deny: ['forwarded', '-ip', 'remote-', 'via', '-user'] },
+    },
     initialScope: {
       tags: {
         process: 'renderer',

@@ -2,6 +2,7 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vite';
 import electron from 'vite-plugin-electron';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -73,6 +74,7 @@ export default defineConfig({
   },
   plugins: [
     electronCspMetaPlugin(),
+    tailwindcss(),
     react(),
     electron([
       {
@@ -82,7 +84,7 @@ export default defineConfig({
           // so tsconfig path resolution must be enabled here too.
           resolve: { tsconfigPaths: true },
           build: {
-            rollupOptions: {
+            rolldownOptions: {
               output: {
                 // Bundle the main process into a single file so dist-electron
                 // never depends on chunk files (avoids stale-chunk mismatches).
@@ -103,7 +105,7 @@ export default defineConfig({
         vite: {
           resolve: { tsconfigPaths: true },
           build: {
-            rollupOptions: {
+            rolldownOptions: {
               output: {
                 format: 'cjs',
                 codeSplitting: false,

@@ -1,13 +1,14 @@
 import eslint from '@eslint/js';
+import eslintReact from '@eslint-react/eslint-plugin';
 import eslintConfigPrettier from 'eslint-config-prettier/flat';
-import react from 'eslint-plugin-react';
-import reactHooks from 'eslint-plugin-react-hooks';
+import { defineConfig } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-export default tseslint.config(
+export default defineConfig(
   {
     ignores: [
+      '.claude/**',
       'dist/**',
       'dist-electron/**',
       'build/**',
@@ -33,13 +34,10 @@ export default tseslint.config(
       sourceType: 'commonjs',
     },
   },
-  ...tseslint.configs.recommended,
+  tseslint.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
-    plugins: {
-      react,
-      'react-hooks': reactHooks,
-    },
+    extends: [eslintReact.configs['recommended-typescript']],
     languageOptions: {
       globals: {
         ...globals.browser,
@@ -50,10 +48,6 @@ export default tseslint.config(
       },
     },
     rules: {
-      ...react.configs.flat.recommended.rules,
-      ...react.configs.flat['jsx-runtime'].rules,
-      ...reactHooks.configs.recommended.rules,
-      'react/prop-types': 'off',
       '@typescript-eslint/no-unused-vars': [
         'warn',
         {
@@ -62,11 +56,6 @@ export default tseslint.config(
         },
       ],
       '@typescript-eslint/no-explicit-any': 'warn',
-    },
-    settings: {
-      react: {
-        version: 'detect',
-      },
     },
   },
   {
