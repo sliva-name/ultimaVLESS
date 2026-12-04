@@ -388,8 +388,10 @@
       }
     },
     "conflicts": {
-      "title": "Hay otras aplicaciones de VPN o proxy en ejecución",
-      "hint": "Toman el control de las rutas, el proxy del sistema o el propio tráfico de Xray, por lo que TUN puede no conectar o no pasar tráfico. Ciérralas y vuelve a conectar.",
+      "title": "Estas aplicaciones interfieren con TUN",
+      "hint": "Toman el control de las rutas, el proxy del sistema o el propio tráfico de Xray, por lo que TUN puede no conectar o no pasar tráfico.",
+      "banner": "Pueden interferir con TUN: {{apps}}",
+      "details": "Detalles",
       "category": {
         "vpn": "VPN",
         "proxy": "Cliente proxy",
@@ -400,12 +402,17 @@
       "closing": "Cerrando…",
       "closeFailed": "No se pudo cerrar — sal de la aplicación tú mismo.",
       "serviceKeepsRunning": "Su servicio en segundo plano sigue en ejecución — si TUN sigue fallando, desconecta la VPN en esa aplicación.",
-      "serviceOnly": "Se ejecuta como servicio en segundo plano — desconéctalo o desactívalo en esa aplicación.",
-      "reconnectHint": "Vuelve a conectar después de cerrarlas.",
+      "status": {
+        "tunnel": "Todo el tráfico pasa por el adaptador «{{adapter}}» — desconecta la VPN en esa aplicación.",
+        "vpnOff": "La VPN está desactivada — ahora no interfiere.",
+        "serviceOnly": "Solo se ejecuta su servicio en segundo plano — ahora no interfiere."
+      },
+      "reconnectHint": "Desactívalas o ciérralas y vuelve a conectar.",
       "rescan": "Comprobar de nuevo",
       "dismiss": "Ocultar",
       "scanning": "Buscando otras aplicaciones de VPN…",
       "none": "No se encontraron otras aplicaciones de VPN o proxy.",
+      "noneActive": "Ninguna aplicación de VPN o proxy interfiere con TUN ahora mismo.",
       "resolved": "Hecho — vuelve a conectar para activar TUN.",
       "scanFailed": "No se pudo comprobar las aplicaciones en ejecución: {{error}}"
     },

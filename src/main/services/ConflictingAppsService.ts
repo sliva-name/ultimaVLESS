@@ -1,10 +1,12 @@
 import { EventEmitter } from 'events';
-import type {
-  CloseConflictingAppResult,
-  ConflictingAppProcess,
-  ConflictingAppView,
-  ConflictingAppsScan,
-  TunConflictCheck,
+import {
+  MAX_CONFLICTING_APP_ID_LENGTH,
+  type CloseConflictingAppResult,
+  type ConflictingAppProcess,
+  type ConflictingAppView,
+  type ConflictingAppsScan,
+  type ConflictingTunnelView,
+  type TunConflictCheck,
 } from '@/shared/views/tunEnvironment';
 import { logger } from './LoggerService';
 import {
@@ -13,8 +15,15 @@ import {
 } from './platform/commandRunner';
 import {
   CONFLICTING_APPS,
+  detectionOf,
   type ConflictingAppDefinition,
 } from './conflictingApps/catalog';
+import {
+  findForeignTunnels,
+  parseNetshRoutes,
+  type ForeignTunnel,
+} from './conflictingApps/foreignTunnels';
+import { isVpnLike, parseRoutePrint } from './tunRoute/windowsNativeRouting';
 import { getOwnedXrayPids } from './xray/ownedProcesses';
 
 export interface RunningProcess {
@@ -58,13 +67,52 @@ export function parseTasklistCsv(output: string): RunningProcess[] {
   return processes;
 }
 
-/** Groups running processes by the catalog entry they belong to. */
+function tunnelView(tunnel: ForeignTunnel): ConflictingTunnelView {
+  return {
+    name:
+      tunnel.name ?? tunnel.description ?? `#${String(tunnel.interfaceIndex)}`,
+    description: tunnel.description,
+  };
+}
+
+function tunnelMatches(
+  tunnel: ForeignTunnel,
+  patterns: readonly RegExp[],
+): boolean {
+  return patterns.some(
+    (pattern) =>
+      pattern.test(tunnel.name ?? '') || pattern.test(tunnel.description ?? ''),
+  );
+}
+
+/** A catalog product's own adapter, or any adapter that looks like a VPN's. */
+export function isTunnelAdapter(
+  name: string,
+  description: string,
+  catalog: readonly ConflictingAppDefinition[] = CONFLICTING_APPS,
+): boolean {
+  return (
+    isVpnLike(name, description) ||
+    catalog.some((definition) =>
+      (definition.tunnelAdapters ?? []).some(
+        (pattern) => pattern.test(name) || pattern.test(description),
+      ),
+    )
+  );
+}
+
+/**
+ * Groups running processes and foreign tunnels by the catalog entry they
+ * belong to; a tunnel no entry claims is listed under its adapter's name.
+ */
 export function matchConflictingApps(
   processes: readonly RunningProcess[],
   catalog: readonly ConflictingAppDefinition[],
   excludedPids: ReadonlySet<number>,
+  tunnels: readonly ForeignTunnel[] = [],
 ): ConflictingAppView[] {
   const apps: ConflictingAppView[] = [];
+  const claimed = new Set<ForeignTunnel>();
   for (const definition of catalog) {
     const images = new Set(definition.images.map((name) => name.toLowerCase()));
     const services = new Set(
@@ -76,6 +124,8 @@ export function matchConflictingApps(
       category: definition.category,
       processes: [],
       services: [],
+      tunnels: [],
+      active: false,
     };
     for (const proc of processes) {
       if (excludedPids.has(proc.pid)) continue;
@@ -86,9 +136,39 @@ export function matchConflictingApps(
         view.services.push({ pid: proc.pid, image: proc.image });
       }
     }
-    if (view.processes.length > 0 || view.services.length > 0) {
+    for (const tunnel of tunnels) {
+      if (claimed.has(tunnel)) continue;
+      if (tunnelMatches(tunnel, definition.tunnelAdapters ?? [])) {
+        claimed.add(tunnel);
+        view.tunnels.push(tunnelView(tunnel));
+      }
+    }
+    view.active =
+      view.tunnels.length > 0 ||
+      (detectionOf(definition) === 'process' && view.processes.length > 0);
+    if (
+      view.processes.length > 0 ||
+      view.services.length > 0 ||
+      view.tunnels.length > 0
+    ) {
       apps.push(view);
     }
+  }
+  for (const tunnel of tunnels) {
+    if (claimed.has(tunnel)) continue;
+    const shown = tunnelView(tunnel);
+    apps.push({
+      id: `tunnel:${shown.name.toLowerCase()}`.slice(
+        0,
+        MAX_CONFLICTING_APP_ID_LENGTH,
+      ),
+      name: shown.name,
+      category: 'vpn',
+      processes: [],
+      services: [],
+      tunnels: [shown],
+      active: true,
+    });
   }
   return apps;
 }
@@ -165,15 +245,25 @@ export class ConflictingAppsService extends EventEmitter {
       return { supported: false, apps: [] };
     }
     const seq = ++this.scanSeq;
-    const processes = await this.listProcesses();
+    const [processes, tunnels] = await Promise.all([
+      this.listProcesses(),
+      this.findTunnels(),
+    ]);
     const excluded = new Set<number>([this.selfPid, ...this.ownProcessIds()]);
-    const apps = matchConflictingApps(processes, this.catalog, excluded);
+    const apps = matchConflictingApps(
+      processes,
+      this.catalog,
+      excluded,
+      tunnels,
+    );
     if (apps.length > 0) {
       logger.info('ConflictingApps', 'Found software that may break TUN', {
         apps: apps.map((app) => ({
           id: app.id,
+          active: app.active,
           processes: app.processes.map((proc) => proc.image),
           services: app.services.map((proc) => proc.image),
+          tunnels: app.tunnels.map((tunnel) => tunnel.name),
         })),
       });
     }
@@ -285,6 +375,30 @@ export class ConflictingAppsService extends EventEmitter {
   private async listProcesses(): Promise<RunningProcess[]> {
     const output = await this.run('tasklist', ['/FO', 'CSV', '/NH']);
     return parseTasklistCsv(output.stdout);
+  }
+
+  /**
+   * Tunnels of other VPNs holding the default route. Without the routing
+   * table the scan still lists what runs, it just marks no VPN as active.
+   */
+  private async findTunnels(): Promise<ForeignTunnel[]> {
+    try {
+      const [routePrint, netsh] = await Promise.all([
+        this.run('route', ['print', '-4']),
+        this.run('netsh', ['interface', 'ipv4', 'show', 'route']),
+      ]);
+      return findForeignTunnels({
+        interfaces: parseRoutePrint(routePrint.stdout).interfaces,
+        routes: parseNetshRoutes(netsh.stdout),
+        isTunnelAdapter: (name, description) =>
+          isTunnelAdapter(name, description, this.catalog),
+      });
+    } catch (error) {
+      logger.warn('ConflictingApps', 'Could not read the routing table', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    }
   }
 }
 

@@ -10,6 +10,13 @@ import type { ConflictingAppCategory } from '@/shared/views/tunEnvironment';
  * so the user knows the product is present, but never terminated — the
  * service manager restarts them, and killing a tunnel service mid-flight can
  * leave its kill-switch firewall filters behind with no way back online.
+ *
+ * Whether a product is in the way right now (`detect`): a VPN client only
+ * while its tunnel holds the default route — its GUI and services run with
+ * the VPN off too; everything else (proxy clients, DPI tools, cores, VPNs
+ * that work as a local proxy) whenever one of its `images` runs.
+ * `tunnelAdapters` name the product's adapter, so a tunnel found in the
+ * routing table is put under it rather than shown as an unknown one.
  */
 export interface ConflictingAppDefinition {
   id: string;
@@ -17,6 +24,16 @@ export interface ConflictingAppDefinition {
   category: ConflictingAppCategory;
   images: string[];
   services?: string[];
+  detect?: 'tunnel' | 'process';
+  tunnelAdapters?: RegExp[];
+}
+
+export function detectionOf(
+  definition: ConflictingAppDefinition,
+): 'tunnel' | 'process' {
+  return (
+    definition.detect ?? (definition.category === 'vpn' ? 'tunnel' : 'process')
+  );
 }
 
 export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
@@ -27,6 +44,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['openvpn-gui.exe', 'openvpn.exe', 'openvpnconnect.exe'],
     services: ['openvpnserv.exe', 'openvpnserv2.exe'],
+    tunnelAdapters: [/OpenVPN/i],
   },
   {
     id: 'wireguard',
@@ -35,6 +53,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     // The manager, the UI and every tunnel run as `wireguard.exe` services.
     images: [],
     services: ['wireguard.exe'],
+    tunnelAdapters: [/WireGuard/i],
   },
   {
     id: 'amneziawg',
@@ -42,6 +61,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: [],
     services: ['amneziawg.exe'],
+    tunnelAdapters: [/AmneziaWG/i],
   },
   {
     id: 'amneziavpn',
@@ -49,6 +69,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['amneziavpn.exe'],
     services: ['amneziavpn-service.exe'],
+    tunnelAdapters: [/Amnezia/i],
   },
   {
     id: 'nordvpn',
@@ -56,6 +77,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['nordvpn.exe'],
     services: ['nordvpn-service.exe'],
+    tunnelAdapters: [/NordLynx/i, /NordVPN/i],
   },
   {
     id: 'expressvpn',
@@ -63,6 +85,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['expressvpn.exe'],
     services: ['expressvpnservice.exe', 'expressvpnd.exe'],
+    tunnelAdapters: [/ExpressVPN/i],
   },
   {
     id: 'protonvpn',
@@ -70,6 +93,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['protonvpn.exe', 'protonvpn.client.exe'],
     services: ['protonvpnservice.exe', 'protonvpn.wireguardservice.exe'],
+    tunnelAdapters: [/Proton ?VPN/i],
   },
   {
     id: 'windscribe',
@@ -77,6 +101,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['windscribe.exe'],
     services: ['windscribeservice.exe'],
+    tunnelAdapters: [/Windscribe/i],
   },
   {
     id: 'surfshark',
@@ -84,6 +109,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['surfshark.exe'],
     services: ['surfshark.service.exe'],
+    tunnelAdapters: [/Surfshark/i],
   },
   {
     id: 'cyberghost',
@@ -91,6 +117,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['cyberghost.exe'],
     services: ['cyberghost.service.exe'],
+    tunnelAdapters: [/CyberGhost/i],
   },
   {
     id: 'pia',
@@ -98,6 +125,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['pia-client.exe'],
     services: ['pia-service.exe'],
+    tunnelAdapters: [/Private Internet Access/i],
   },
   {
     id: 'mullvad',
@@ -105,18 +133,21 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['mullvad vpn.exe'],
     services: ['mullvad-daemon.exe'],
+    tunnelAdapters: [/Mullvad/i],
   },
   {
     id: 'hotspotshield',
     name: 'Hotspot Shield',
     category: 'vpn',
     images: ['hotspotshield.exe'],
+    tunnelAdapters: [/Hotspot ?Shield/i],
   },
   {
     id: 'tunnelbear',
     name: 'TunnelBear',
     category: 'vpn',
     images: ['tunnelbear.exe'],
+    tunnelAdapters: [/TunnelBear/i],
   },
   {
     id: 'warp',
@@ -124,6 +155,8 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['cloudflare warp.exe'],
     services: ['warp-svc.exe'],
+    // Adapter `CloudflareWARP`, driver "Cloudflare WARP Interface Tunnel".
+    tunnelAdapters: [/Cloudflare ?WARP/i],
   },
   {
     id: 'adguardvpn',
@@ -131,6 +164,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['adguardvpn.exe'],
     services: ['adguardvpnsvc.exe'],
+    tunnelAdapters: [/AdGuard/i],
   },
   {
     id: 'kasperskyvpn',
@@ -138,6 +172,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['ksdeui.exe'],
     services: ['ksde.exe'],
+    tunnelAdapters: [/Kaspersky/i],
   },
   {
     id: 'outline',
@@ -145,18 +180,22 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['outline.exe'],
     services: ['outlineservice.exe'],
+    tunnelAdapters: [/Outline/i],
   },
   {
     id: 'psiphon',
     name: 'Psiphon',
     category: 'vpn',
     images: ['psiphon3.exe'],
+    // Connects on launch and works as a system proxy, not a tunnel adapter.
+    detect: 'process',
   },
   {
     id: 'lantern',
     name: 'Lantern',
     category: 'vpn',
     images: ['lantern.exe'],
+    detect: 'process',
   },
   {
     id: 'radminvpn',
@@ -164,6 +203,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['radminvpn.exe'],
     services: ['rvcontrolsvc.exe'],
+    tunnelAdapters: [/Radmin/i],
   },
   {
     id: 'hamachi',
@@ -171,6 +211,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['hamachi-2-ui.exe'],
     services: ['hamachi-2.exe'],
+    tunnelAdapters: [/Hamachi/i],
   },
   {
     id: 'zerotier',
@@ -178,6 +219,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['zerotier_desktop_ui.exe'],
     services: ['zerotier-one_x64.exe', 'zerotier-one_x86.exe'],
+    tunnelAdapters: [/ZeroTier/i],
   },
   {
     id: 'tailscale',
@@ -185,6 +227,8 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['tailscale-ipn.exe'],
     services: ['tailscaled.exe'],
+    // Takes the default route only with an exit node.
+    tunnelAdapters: [/Tailscale/i],
   },
   {
     id: 'anyconnect',
@@ -192,12 +236,14 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['vpnui.exe'],
     services: ['vpnagent.exe'],
+    tunnelAdapters: [/AnyConnect/i, /Cisco Secure Client/i],
   },
   {
     id: 'forticlient',
     name: 'FortiClient VPN',
     category: 'vpn',
     images: ['forticlient.exe', 'fortitray.exe'],
+    tunnelAdapters: [/Forti/i],
   },
   {
     id: 'globalprotect',
@@ -205,6 +251,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     category: 'vpn',
     images: ['pangpa.exe'],
     services: ['pangps.exe'],
+    tunnelAdapters: [/PANGP/i],
   },
 
   // --- Proxy clients: system proxy, their own TUN, or per-app redirection --
@@ -239,6 +286,7 @@ export const CONFLICTING_APPS: readonly ConflictingAppDefinition[] = [
     name: 'Hiddify',
     category: 'proxy',
     images: ['hiddify.exe', 'hiddifycli.exe', 'hiddify-cli.exe'],
+    tunnelAdapters: [/Hiddify/i],
   },
   {
     id: 'clash',
