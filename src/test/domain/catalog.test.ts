@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createSubscriptionRefreshManager } from '@/main/ipc/subscriptionRefresh';
-import { preserveActiveServerIfNeeded } from '@/main/ipc/refreshUtils';
+import {
+  findSelectedServerSuccessor,
+  preserveActiveServerIfNeeded,
+} from '@/main/ipc/refreshUtils';
+import { parseDirectLinksFromText } from '@/main/services/subscription/linkParsing';
 import { applyPingOverlay, collectPingOverlay } from '@/shared/pingOverlay';
 import { uniqueCatalogServers } from '@/shared/serverIdentity';
+import type { VlessConfig } from '@/shared/types';
 import { makeServer, makeSubscription } from '@/test/factories';
 
 function createRefresh(overrides: Partial<any> = {}) {
@@ -165,6 +170,82 @@ describe('catalog refresh', () => {
       expect.objectContaining({ uuid: 'new-id', ping: 42, pingStale: true }),
     ]);
   });
+
+  it('does not keep a selected server the subscription stopped serving (#113)', async () => {
+    // 3x-ui hands out a random REALITY shortId on every subscription fetch.
+    const link = (sid: string) =>
+      `vless://3c1a510c-3862-4e0f-b007-786b0146fc14@vpn.example.org:443?type=xhttp&security=reality&sni=www.example.com&fp=chrome&pbk=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg&sid=${sid}#My`;
+    const sids = ['fdd5', '0154a7', 'c8'];
+    let fetches = 0;
+    let stored: VlessConfig[] = [];
+    let selected: string | null = null;
+    const { manager } = createRefresh({
+      configService: {
+        getSelectedServerId: vi.fn(() => selected),
+        setSelectedServerId: vi.fn((id: string | null) => {
+          selected = id;
+        }),
+      },
+      serverRepository: {
+        list: vi.fn(() => stored),
+        saveAll: vi.fn((servers: VlessConfig[]) => {
+          stored = servers;
+        }),
+      },
+      subscriptionService: {
+        fetchAndParseDetailed: vi.fn(async () => ({
+          configs: parseDirectLinksFromText(link(sids[fetches++]!)),
+        })),
+        parseDirectLinksFromText: vi.fn(() => []),
+      },
+    });
+
+    await manager.queueRefreshAllSubscriptions('');
+    // Picked (or connected and disconnected again): selected, not live.
+    selected = stored[0]!.uuid;
+
+    for (const sid of sids.slice(1)) {
+      await manager.queueRefreshAllSubscriptions('');
+      expect(stored.map((server) => server.sid)).toEqual([sid]);
+      expect(selected).toBe(stored[0]!.uuid);
+    }
+  });
+
+  it('clears a selection the refresh leaves without a single successor', async () => {
+    const picked = makeServer({
+      uuid: 'picked',
+      sni: 'a.example',
+      source: 'subscription',
+      subscriptionId: 'sub-1',
+    });
+    const { deps, manager } = createRefresh({
+      configService: {
+        getSelectedServerId: vi.fn(() => 'picked'),
+        setSelectedServerId: vi.fn(),
+      },
+      serverRepository: {
+        list: vi.fn(() => [picked]),
+        saveAll: vi.fn(),
+      },
+      subscriptionService: {
+        fetchAndParseDetailed: vi.fn(async () => ({
+          configs: [
+            makeServer({ uuid: 'b', sni: 'b.example' }),
+            makeServer({ uuid: 'c', sni: 'c.example' }),
+          ],
+        })),
+        parseDirectLinksFromText: vi.fn(() => []),
+      },
+    });
+
+    await manager.queueRefreshAllSubscriptions('');
+
+    expect(deps.serverRepository.saveAll).toHaveBeenCalledWith([
+      expect.objectContaining({ uuid: 'b' }),
+      expect.objectContaining({ uuid: 'c' }),
+    ]);
+    expect(deps.configService.setSelectedServerId).toHaveBeenCalledWith(null);
+  });
 });
 
 describe('preserve live/selected catalog identity', () => {
@@ -184,15 +265,60 @@ describe('preserve live/selected catalog identity', () => {
     expect(preserveActiveServerIfNeeded([next], [next], null)).toEqual([next]);
   });
 
-  it('keeps an unmatched selected server', () => {
-    const selected = makeServer({ uuid: 'picked', address: '9.9.9.9' });
-    const next = makeServer({ uuid: 'new', address: '1.2.3.4' });
+  it('carries a dropped selection to the only row at its endpoint', () => {
+    const picked = makeServer({
+      uuid: 'picked',
+      sid: 'aa',
+      subscriptionId: 's',
+    });
+    const next = makeServer({ uuid: 'next', sid: 'bb', subscriptionId: 's' });
+    const elsewhere = makeServer({
+      uuid: 'elsewhere',
+      address: '1.2.3.4',
+      subscriptionId: 's',
+    });
+
+    expect(findSelectedServerSuccessor([elsewhere, next], picked)?.uuid).toBe(
+      'next',
+    );
+  });
+
+  it('prefers the identical server over endpoint siblings', () => {
+    const picked = makeServer({ uuid: 'old-id', name: 'A', sni: 'a.example' });
+    const sibling = makeServer({
+      uuid: 'sibling',
+      name: 'A',
+      sni: 'b.example',
+    });
+    const rotated = makeServer({ uuid: 'new-id', name: 'A', sni: 'a.example' });
+
+    expect(findSelectedServerSuccessor([sibling, rotated], picked)?.uuid).toBe(
+      'new-id',
+    );
+  });
+
+  it('does not guess a successor among several or across subscriptions', () => {
+    const picked = makeServer({
+      uuid: 'picked',
+      sni: 'a.example',
+      subscriptionId: 's',
+    });
 
     expect(
-      preserveActiveServerIfNeeded([next], [selected], null, 'picked').map(
-        (server) => server.uuid,
+      findSelectedServerSuccessor(
+        [
+          makeServer({ uuid: 'b', sni: 'b.example', subscriptionId: 's' }),
+          makeServer({ uuid: 'c', sni: 'c.example', subscriptionId: 's' }),
+        ],
+        picked,
       ),
-    ).toEqual(['picked', 'new']);
+    ).toBeNull();
+    expect(
+      findSelectedServerSuccessor(
+        [makeServer({ uuid: 'b', sni: 'b.example', subscriptionId: 'other' })],
+        picked,
+      ),
+    ).toBeNull();
   });
 
   it('does not duplicate a live server already represented by fingerprint', () => {

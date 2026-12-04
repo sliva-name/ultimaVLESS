@@ -1,44 +1,59 @@
 import type { VlessConfig } from '@/shared/types';
-import { isServerRepresented } from '@/shared/serverIdentity';
+import {
+  findMatchingServer,
+  getServerEndpointKey,
+  isServerRepresented,
+} from '@/shared/serverIdentity';
 
 /**
- * Keep the live/selected catalog rows when a refresh would drop them.
+ * Keep the live session's catalog row when a refresh would drop it.
  * Live server is identified by the session owner, not by monitor/xray flags.
+ * A merely selected row is not kept: once a refresh succeeds, the catalog is
+ * what the subscriptions serve now (see `findSelectedServerSuccessor`).
  */
 export function preserveActiveServerIfNeeded(
   refreshedServers: VlessConfig[],
   existingServers: VlessConfig[],
   liveServerId: string | null,
-  selectedServerId?: string | null,
 ): VlessConfig[] {
-  const toPreserve = new Map<string, VlessConfig>();
-
-  if (liveServerId && !isServerRepresentedById(refreshedServers, liveServerId)) {
-    const preserved =
-      existingServers.find((server) => server.uuid === liveServerId) ??
-      refreshedServers.find((server) => server.uuid === liveServerId);
-    if (preserved && !isServerRepresented(refreshedServers, preserved)) {
-      toPreserve.set(preserved.uuid, preserved);
-    }
-  }
-
   if (
-    selectedServerId &&
-    !refreshedServers.some((server) => server.uuid === selectedServerId)
+    !liveServerId ||
+    isServerRepresentedById(refreshedServers, liveServerId)
   ) {
-    const selected = existingServers.find(
-      (server) => server.uuid === selectedServerId,
-    );
-    if (selected && !isServerRepresented(refreshedServers, selected)) {
-      toPreserve.set(selected.uuid, selected);
-    }
+    return refreshedServers;
   }
-
-  if (toPreserve.size > 0) {
-    return [...Array.from(toPreserve.values()), ...refreshedServers];
+  const preserved = existingServers.find(
+    (server) => server.uuid === liveServerId,
+  );
+  if (!preserved || isServerRepresented(refreshedServers, preserved)) {
+    return refreshedServers;
   }
+  return [preserved, ...refreshedServers];
+}
 
-  return refreshedServers;
+/**
+ * Where the selection goes when a refresh dropped the selected row and no
+ * live session holds it: the same server under a new uuid, else the only row
+ * its subscription now serves at the same endpoint (3x-ui, for one, hands
+ * out a random REALITY shortId on every fetch). Several or none: no
+ * successor, so the selection is cleared rather than guessed.
+ */
+export function findSelectedServerSuccessor(
+  refreshedServers: VlessConfig[],
+  previous: VlessConfig,
+): VlessConfig | null {
+  const identical = findMatchingServer(refreshedServers, previous);
+  if (identical) {
+    return identical;
+  }
+  const endpoint = getServerEndpointKey(previous);
+  const candidates = refreshedServers.filter(
+    (server) =>
+      server.source === previous.source &&
+      server.subscriptionId === previous.subscriptionId &&
+      getServerEndpointKey(server) === endpoint,
+  );
+  return candidates.length === 1 ? (candidates[0] ?? null) : null;
 }
 
 function isServerRepresentedById(

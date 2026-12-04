@@ -1,9 +1,6 @@
 import { BrowserWindow } from 'electron';
 import { VlessConfig } from '@/shared/types';
-import {
-  getServerDedupKey,
-  isSameServerIdentity,
-} from '@/shared/serverIdentity';
+import { getServerDedupKey } from '@/shared/serverIdentity';
 import { applyPingOverlay, collectPingOverlay } from '@/shared/pingOverlay';
 import { logger } from '@/main/services/LoggerService';
 import { PerfTimer } from '@/shared/perfMetrics';
@@ -13,7 +10,10 @@ import {
   activeServerIdFromState,
   type ConnectionState,
 } from '@/main/domain/connection/ConnectionState';
-import { preserveActiveServerIfNeeded } from './refreshUtils';
+import {
+  findSelectedServerSuccessor,
+  preserveActiveServerIfNeeded,
+} from './refreshUtils';
 import { redactUrl } from './validators';
 
 type RefreshSubscriptionResult = {
@@ -212,7 +212,6 @@ export function createSubscriptionRefreshManager(
       currentConfigsWithPing,
       existingServers,
       liveServerId,
-      selectedIdBeforeRefresh,
     );
     if (
       effectiveConfigs.length !== currentConfigsWithPing.length &&
@@ -252,14 +251,13 @@ export function createSubscriptionRefreshManager(
       const oldServer = existingServers.find(
         (server) => server.uuid === selectedIdBeforeRefresh,
       );
-      const remapped = oldServer
-        ? effectiveConfigs.find((server) =>
-            isSameServerIdentity(server, oldServer),
-          )
-        : undefined;
-      if (remapped) {
-        deps.configService.setSelectedServerId(remapped.uuid);
-      }
+      const successor = oldServer
+        ? findSelectedServerSuccessor(effectiveConfigs, oldServer)
+        : null;
+      logger.info('IPC', 'Selected server left the catalog', {
+        carriedOver: successor !== null,
+      });
+      deps.configService.setSelectedServerId(successor?.uuid ?? null);
     }
     notifyStateChanged();
     deps.onCatalogRefreshed?.();
