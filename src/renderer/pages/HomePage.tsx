@@ -76,6 +76,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           <TunConflictNotice
             check={tunConflicts}
             connectionMode={connectionMode}
+            onOpenDetails={() => onNavigate('diag')}
           />
           <StarCard
             connected={isConnected}

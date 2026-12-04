@@ -1,7 +1,6 @@
 /* @vitest-environment jsdom */
 import React from 'react';
 import {
-  act,
   cleanup,
   fireEvent,
   render,
@@ -9,15 +8,28 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import i18n from '@/renderer/i18n';
 import { NetworkPage } from '@/renderer/pages/settings/NetworkPage';
 import { DnsPage } from '@/renderer/pages/settings/DnsPage';
 import { CorePage } from '@/renderer/pages/settings/CorePage';
+import { ConflictingAppsPanel } from '@/renderer/components/ConflictingAppsPanel';
 import { TunConflictNotice } from '@/renderer/components/TunConflictNotice';
 import { useModeChange } from '@/renderer/hooks/useModeChange';
 import type { NetworkSettings } from '@/renderer/hooks/useNetworkSettings';
-import type { NetworkAdapterView, TunConflictCheck } from '@/shared/ipc';
+import type {
+  ConflictingAppView,
+  NetworkAdapterView,
+  TunConflictCheck,
+} from '@/shared/ipc';
 import {
   DEFAULT_PERFORMANCE_SETTINGS,
   type PerformanceSettings,
@@ -276,131 +288,211 @@ describe('connection mode while connected', () => {
   });
 });
 
+const V2RAYN: ConflictingAppView = {
+  id: 'v2rayn',
+  name: 'v2rayN',
+  category: 'proxy',
+  processes: [{ pid: 300, image: 'v2rayN.exe' }],
+  services: [],
+  tunnels: [],
+  active: true,
+};
+const WARP_CONNECTED: ConflictingAppView = {
+  id: 'warp',
+  name: 'Cloudflare WARP',
+  category: 'vpn',
+  processes: [{ pid: 40, image: 'Cloudflare WARP.exe' }],
+  services: [{ pid: 41, image: 'warp-svc.exe' }],
+  tunnels: [
+    { name: 'CloudflareWARP', description: 'Cloudflare WARP Interface Tunnel' },
+  ],
+  active: true,
+};
+const WIREGUARD_OFF: ConflictingAppView = {
+  id: 'wireguard',
+  name: 'WireGuard',
+  category: 'vpn',
+  processes: [],
+  services: [{ pid: 12, image: 'wireguard.exe' }],
+  tunnels: [],
+  active: false,
+};
+
 describe('TUN conflict notice', () => {
-  const v2rayN = {
-    id: 'v2rayn',
-    name: 'v2rayN',
-    category: 'proxy' as const,
-    processes: [{ pid: 300, image: 'v2rayN.exe' }],
-    services: [],
-  };
+  beforeEach(() => localStorage.clear());
+  afterEach(cleanup);
 
   function check(overrides: Partial<TunConflictCheck> = {}): TunConflictCheck {
     return {
       id: 1,
-      scan: { supported: true, apps: [v2rayN] },
+      scan: { supported: true, apps: [V2RAYN] },
       resolved: false,
       ...overrides,
     };
   }
 
-  it('shows what main found for the TUN attempt and closes an app on request', async () => {
-    const electronApi = createElectronApiMock();
-    electronApi.closeConflictingApp.mockResolvedValue({
-      closed: true,
-      remaining: [],
-      scan: { supported: true, apps: [] },
-    });
-    installElectronApiMock(electronApi);
-
-    const { rerender } = render(
-      <TunConflictNotice check={check()} connectionMode="tun" />,
-    );
-
-    expect(
-      screen.getByText('Запущены другие VPN или прокси-программы'),
-    ).toBeInTheDocument();
-    expect(screen.getByText('v2rayN')).toBeInTheDocument();
-    expect(screen.getByText('Прокси-клиент')).toBeInTheDocument();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
-    });
-    expect(electronApi.closeConflictingApp).toHaveBeenCalledWith('v2rayn');
-
-    // Main publishes the refreshed check in the next snapshot.
-    rerender(
+  function Notice(props: {
+    check: TunConflictCheck | null;
+    mode?: 'tun' | 'proxy';
+    onOpenDetails?: () => void;
+  }) {
+    return (
       <TunConflictNotice
-        check={check({ scan: { supported: true, apps: [] }, resolved: true })}
-        connectionMode="tun"
+        check={props.check}
+        connectionMode={props.mode ?? 'tun'}
+        onOpenDetails={props.onOpenDetails ?? (() => undefined)}
+      />
+    );
+  }
+
+  it('sums up what is in TUN’s way in one line and links to diagnostics', () => {
+    const onOpenDetails = vi.fn();
+    render(
+      <Notice
+        check={check({
+          scan: {
+            supported: true,
+            apps: [V2RAYN, WIREGUARD_OFF, WARP_CONNECTED],
+          },
+        })}
+        onOpenDetails={onOpenDetails}
       />,
     );
-    expect(
-      screen.getByText('Готово — переподключитесь, чтобы поднять TUN.'),
-    ).toBeInTheDocument();
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Могут мешать TUN: v2rayN, Cloudflare WARP',
+    );
+    expect(screen.queryByText(/WireGuard/)).toBeNull();
+    // Closing lives on the diagnostics page.
+    expect(screen.queryByRole('button', { name: 'Закрыть' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }));
+    expect(onOpenDetails).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing about a VPN that is installed but switched off (#112)', () => {
+    const { container } = render(
+      <Notice
+        check={check({ scan: { supported: true, apps: [WIREGUARD_OFF] } })}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('stays hidden while the scan runs, when nothing is found, and outside TUN', () => {
     const { rerender, container } = render(
-      <TunConflictNotice check={check({ scan: null })} connectionMode="tun" />,
+      <Notice check={check({ scan: null })} />,
     );
     expect(container).toBeEmptyDOMElement();
 
-    rerender(
-      <TunConflictNotice
-        check={check({ scan: { supported: true, apps: [] } })}
-        connectionMode="tun"
-      />,
-    );
+    rerender(<Notice check={check({ scan: { supported: true, apps: [] } })} />);
     expect(container).toBeEmptyDOMElement();
 
-    rerender(<TunConflictNotice check={check()} connectionMode="proxy" />);
+    rerender(<Notice check={check()} mode="proxy" />);
     expect(container).toBeEmptyDOMElement();
 
-    rerender(<TunConflictNotice check={null} connectionMode="tun" />);
+    rerender(<Notice check={null} />);
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('comes back for the next attempt after being dismissed', () => {
-    installElectronApiMock(createElectronApiMock());
-    const { rerender } = render(
-      <TunConflictNotice check={check()} connectionMode="tun" />,
+  it('remembers hiding until another app gets in the way', () => {
+    const first = render(<Notice check={check()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Скрыть' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    first.unmount();
+
+    // The next attempt, even in a new window, finds the same app: still quiet.
+    const second = render(<Notice check={check({ id: 2 })} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    second.rerender(
+      <Notice
+        check={check({
+          id: 3,
+          scan: { supported: true, apps: [V2RAYN, WARP_CONNECTED] },
+        })}
+      />,
     );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'v2rayN, Cloudflare WARP',
+    );
+  });
+
+  it('confirms a closed app until hidden for that attempt', () => {
+    const resolved = (id: number) =>
+      check({ id, scan: { supported: true, apps: [] }, resolved: true });
+    const { rerender } = render(<Notice check={resolved(1)} />);
+    expect(
+      screen.getByText('Готово — переподключитесь, чтобы поднять TUN.'),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Скрыть' }));
-    expect(screen.queryByText('v2rayN')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
 
-    // Same attempt, refreshed scan: still dismissed.
-    rerender(
-      <TunConflictNotice
-        check={check({ scan: { supported: true, apps: [v2rayN] } })}
-        connectionMode="tun"
-      />,
-    );
-    expect(screen.queryByText('v2rayN')).toBeNull();
-
-    rerender(
-      <TunConflictNotice check={check({ id: 2 })} connectionMode="tun" />,
-    );
-    expect(screen.getByText('v2rayN')).toBeInTheDocument();
+    rerender(<Notice check={resolved(2)} />);
+    expect(screen.getByRole('status')).toBeInTheDocument();
   });
+});
 
-  it('offers no close button for service-only products', () => {
-    render(
-      <TunConflictNotice
-        check={check({
-          scan: {
-            supported: true,
-            apps: [
-              {
-                id: 'wireguard',
-                name: 'WireGuard',
-                category: 'vpn',
-                processes: [],
-                services: [{ pid: 12, image: 'wireguard.exe' }],
-              },
-            ],
-          },
-        })}
-        connectionMode="tun"
+describe('conflicting apps on the diagnostics page', () => {
+  afterEach(cleanup);
+
+  function renderPanel(
+    apps: ConflictingAppView[],
+    onCloseApp: (id: string) => void = () => undefined,
+  ) {
+    return render(
+      <ConflictingAppsPanel
+        scan={{ supported: true, apps }}
+        scanning={false}
+        error={null}
+        closingIds={new Set()}
+        failedIds={new Set()}
+        onCloseApp={onCloseApp}
+        onRescan={() => undefined}
       />,
     );
+  }
 
+  it('lists what is in the way first, then what is idle', () => {
+    const onCloseApp = vi.fn();
+    renderPanel([WIREGUARD_OFF, V2RAYN, WARP_CONNECTED], onCloseApp);
+
+    expect(screen.getByText('Эти программы мешают TUN')).toBeInTheDocument();
+    const rows = screen.getAllByRole('listitem');
     expect(
-      screen.getByText(
-        'Работает как фоновая служба — отключите VPN или выключите её в самой программе.',
+      rows.map(
+        (row) =>
+          within(row).getByText(/^(v2rayN|Cloudflare WARP|WireGuard)$/)
+            .textContent,
+      ),
+    ).toEqual(['v2rayN', 'Cloudflare WARP', 'WireGuard']);
+    expect(
+      within(rows[1]).getByText(
+        'Весь трафик идёт через адаптер «CloudflareWARP» — отключите VPN в самой программе.',
       ),
     ).toBeInTheDocument();
+    expect(
+      within(rows[2]).getByText('VPN выключен — сейчас не мешает.'),
+    ).toBeInTheDocument();
+
+    // Closing WARP's window would leave its tunnel up: it is switched off in
+    // the app instead.
+    expect(screen.getAllByRole('button', { name: 'Закрыть' })).toHaveLength(1);
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Закрыть' }));
+    expect(onCloseApp).toHaveBeenCalledWith('v2rayn');
+  });
+
+  it('calls idle apps harmless instead of raising an alarm', () => {
+    renderPanel([WIREGUARD_OFF]);
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(
+      screen.getByText(
+        'Включённых VPN и прокси, которые мешают TUN, не найдено.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('WireGuard')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Закрыть' })).toBeNull();
   });
 });

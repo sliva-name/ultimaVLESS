@@ -1,13 +1,12 @@
 import { IpcMainInvokeEvent, ipcMain } from 'electron';
 import { IPC_INVOKE_CHANNELS } from '@/shared/ipc';
 import { IpcDependencies } from '@/main/ipc/dependencies';
+import { MAX_CONFLICTING_APP_ID_LENGTH } from '@/shared/views/tunEnvironment';
 
 interface RegisterTunEnvironmentHandlersParams {
   deps: IpcDependencies;
   assertTrustedSender: (event: IpcMainInvokeEvent) => void;
 }
-
-const MAX_APP_ID_LENGTH = 64;
 
 /** Network adapters for the TUN outbound picker, and conflicting VPN software. */
 export function registerTunEnvironmentHandlers({
@@ -37,7 +36,7 @@ export function registerTunEnvironmentHandlers({
       if (
         typeof appId !== 'string' ||
         appId.length === 0 ||
-        appId.length > MAX_APP_ID_LENGTH
+        appId.length > MAX_CONFLICTING_APP_ID_LENGTH
       ) {
         throw new Error('Invalid application id');
       }

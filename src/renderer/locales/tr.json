@@ -384,8 +384,10 @@
       }
     },
     "conflicts": {
-      "title": "Diğer VPN veya proxy uygulamaları çalışıyor",
-      "hint": "Yönlendirmeleri, sistem proxy'sini veya Xray'in kendi trafiğini ele geçirirler, bu nedenle TUN bağlanmayabilir veya trafik geçirmeyebilir. Bunları kapatın ve yeniden bağlanın.",
+      "title": "Bu uygulamalar TUN'a engel oluyor",
+      "hint": "Yönlendirmeleri, sistem proxy'sini veya Xray'in kendi trafiğini ele geçirirler, bu nedenle TUN bağlanmayabilir veya trafik geçirmeyebilir.",
+      "banner": "TUN'a engel olabilir: {{apps}}",
+      "details": "Ayrıntılar",
       "category": {
         "vpn": "VPN",
         "proxy": "Proxy istemcisi",
@@ -396,12 +398,17 @@
       "closing": "Kapatılıyor…",
       "closeFailed": "Kapatılamadı — uygulamadan kendiniz çıkın.",
       "serviceKeepsRunning": "Arka plan hizmeti çalışmaya devam ediyor — TUN hala başarısız olursa, bu uygulamadaki VPN bağlantısını kesin.",
-      "serviceOnly": "Arka plan hizmeti olarak çalışır — bu uygulamada bağlantıyı kesin veya kapatın.",
-      "reconnectHint": "Kapattıktan sonra yeniden bağlanın.",
+      "status": {
+        "tunnel": "Tüm trafik “{{adapter}}” bağdaştırıcısından geçiyor — bu uygulamadaki VPN bağlantısını kesin.",
+        "vpnOff": "VPN kapalı — şu anda engel olmuyor.",
+        "serviceOnly": "Yalnızca arka plan hizmeti çalışıyor — şu anda engel olmuyor."
+      },
+      "reconnectHint": "Bunları kapatın veya devre dışı bırakın, ardından yeniden bağlanın.",
       "rescan": "Tekrar kontrol et",
       "dismiss": "Gizle",
       "scanning": "Diğer VPN uygulamaları aranıyor…",
       "none": "Başka VPN veya proxy uygulaması bulunamadı.",
+      "noneActive": "Şu anda TUN'a engel olan bir VPN veya proxy uygulaması yok.",
       "resolved": "Tamamlandı — TUN'u çalıştırmak için yeniden bağlanın.",
       "scanFailed": "Çalışan uygulamalar kontrol edilemedi: {{error}}"
     },

@@ -38,7 +38,18 @@ export interface ConflictingAppProcess {
   image: string;
 }
 
+/** Upper bound of a conflicting app id, also checked on renderer input. */
+export const MAX_CONFLICTING_APP_ID_LENGTH = 64;
+
+/** Another VPN's adapter that has taken the IPv4 default route. */
+export interface ConflictingTunnelView {
+  /** Adapter alias, else its driver description. */
+  name: string;
+  description: string | null;
+}
+
 export interface ConflictingAppView {
+  /** Catalog id; `tunnel:<adapter>` for a tunnel of an unknown product. */
   id: string;
   name: string;
   category: ConflictingAppCategory;
@@ -50,10 +61,19 @@ export interface ConflictingAppView {
    * kill-switch firewall rules behind. The user disconnects in that app.
    */
   services: ConflictingAppProcess[];
+  /** Its tunnels that hold the default route right now. */
+  tunnels: ConflictingTunnelView[];
+  /**
+   * In TUN's way right now: a VPN while its tunnel holds the default route,
+   * anything else while its own process runs. An installed VPN with the VPN
+   * off — services running, GUI open or not — is found but not active.
+   */
+  active: boolean;
 }
 
 export interface ConflictingAppsScan {
   supported: boolean;
+  /** Everything found, active or not; the home banner shows active ones. */
   apps: ConflictingAppView[];
 }
 
@@ -62,7 +82,10 @@ export interface ConflictingAppsScan {
  * fails), carried to the renderer in the app snapshot.
  */
 export interface TunConflictCheck {
-  /** New for every attempt; the renderer keys "dismissed" on it. */
+  /**
+   * New for every attempt; hiding the "resolved" line keys on it. Hiding the
+   * conflict line keys on the app ids instead, so it outlives the attempt.
+   */
   id: number;
   /** Null until the first scan of this attempt finishes. */
   scan: ConflictingAppsScan | null;

@@ -1,95 +1,97 @@
 import React, { useState } from 'react';
+import { AlertTriangle, Check, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { TunConflictCheck } from '@/shared/ipc';
 import type { ConnectionMode } from '@/shared/types';
-import { ConflictingAppsPanel } from './ConflictingAppsPanel';
+import { Button, IconButton } from '@/renderer/components/ui';
+import {
+  readDismissedConflicts,
+  rememberDismissedConflicts,
+} from '@/renderer/utils/tunConflictDismissals';
 
 interface TunConflictNoticeProps {
   check: TunConflictCheck | null;
   connectionMode: ConnectionMode;
+  /** The diagnostics page, which lists the apps and closes them. */
+  onOpenDetails: () => void;
 }
 
-const NO_IDS: ReadonlySet<string> = new Set();
+const LINE =
+  'shrink-0 w-full max-w-[560px] mx-auto flex items-center gap-2.5 rounded-xl border pl-3.5 pr-1.5 py-1.5 page-in';
 
 /**
- * Other VPN/proxy software found by the check main runs on every TUN connect
- * attempt. Shown as a banner above the stage so it cannot scroll out of
- * sight under the session stats once the tunnel is (nominally) up.
+ * One line above the stage when the check main runs on every TUN connect
+ * attempt finds something in TUN's way right now: another VPN's tunnel on
+ * the default route, a proxy client, a DPI tool or a stray core. An
+ * installed VPN that is switched off is not named here; the diagnostics
+ * page lists it. Hiding is remembered until another app turns up.
  */
 export const TunConflictNotice: React.FC<TunConflictNoticeProps> = ({
   check,
   connectionMode,
+  onOpenDetails,
 }) => {
-  const [dismissedId, setDismissedId] = useState<number | null>(null);
-  const [closingIds, setClosingIds] = useState<ReadonlySet<string>>(NO_IDS);
-  const [failed, setFailed] = useState<{
-    checkId: number;
-    ids: ReadonlySet<string>;
-  } | null>(null);
-  const [scanning, setScanning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { t } = useTranslation();
+  const [dismissed, setDismissed] = useState(readDismissedConflicts);
+  const [resolvedHiddenId, setResolvedHiddenId] = useState<number | null>(null);
 
-  if (!check || connectionMode !== 'tun' || dismissedId === check.id) {
+  if (!check || connectionMode !== 'tun' || !check.scan?.supported) {
     return null;
   }
-  const scan = check.scan;
-  if (!scan?.supported) return null;
-  if (scan.apps.length === 0 && !check.resolved) return null;
+  const active = check.scan.apps.filter((app) => app.active);
 
-  const checkId = check.id;
-  const failedIds = failed?.checkId === checkId ? failed.ids : NO_IDS;
+  if (active.length > 0) {
+    if (active.every((app) => dismissed.has(app.id))) return null;
+    const names = active.map((app) => app.name).join(', ');
+    return (
+      <div role="alert" className={`${LINE} border-warn-line bg-warn-soft`}>
+        <AlertTriangle
+          aria-hidden
+          strokeWidth={2}
+          className="w-4 h-4 shrink-0 text-warn"
+        />
+        <span
+          className="flex-1 min-w-0 line-clamp-2 text-[13px] leading-5 text-fg"
+          title={names}
+        >
+          {t('conflicts.banner', { apps: names })}
+        </span>
+        <Button size="sm" variant="ghost" onClick={onOpenDetails}>
+          {t('conflicts.details')}
+        </Button>
+        <IconButton
+          icon={X}
+          size={24}
+          label={t('conflicts.dismiss')}
+          onClick={() =>
+            setDismissed((previous) =>
+              rememberDismissedConflicts(
+                previous,
+                active.map((app) => app.id),
+              ),
+            )
+          }
+        />
+      </div>
+    );
+  }
 
-  const markFailed = (appId: string, didFail: boolean) => {
-    setFailed((prev) => {
-      const ids = new Set(prev?.checkId === checkId ? prev.ids : NO_IDS);
-      if (didFail) ids.add(appId);
-      else ids.delete(appId);
-      return { checkId, ids };
-    });
-  };
+  if (check.resolved && resolvedHiddenId !== check.id) {
+    return (
+      <div role="status" className={`${LINE} border-ok-line bg-ok-soft`}>
+        <Check aria-hidden className="w-4 h-4 shrink-0 text-ok" />
+        <span className="flex-1 min-w-0 text-[13px] leading-5 text-fg">
+          {t('conflicts.resolved')}
+        </span>
+        <IconButton
+          icon={X}
+          size={24}
+          label={t('conflicts.dismiss')}
+          onClick={() => setResolvedHiddenId(check.id)}
+        />
+      </div>
+    );
+  }
 
-  // Main refreshes `check` in the next snapshot; only per-click state is local.
-  const closeApp = async (appId: string) => {
-    setClosingIds((prev) => new Set(prev).add(appId));
-    setError(null);
-    try {
-      const result = await window.electronAPI.closeConflictingApp(appId);
-      markFailed(appId, !result.closed);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      markFailed(appId, true);
-    } finally {
-      setClosingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(appId);
-        return next;
-      });
-    }
-  };
-
-  const rescan = async () => {
-    setScanning(true);
-    setError(null);
-    try {
-      await window.electronAPI.scanConflictingApps();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setScanning(false);
-    }
-  };
-
-  return (
-    <ConflictingAppsPanel
-      scan={scan}
-      scanning={scanning}
-      error={error}
-      closingIds={closingIds}
-      failedIds={failedIds}
-      resolved={check.resolved}
-      onCloseApp={(appId) => void closeApp(appId)}
-      onRescan={() => void rescan()}
-      onDismiss={() => setDismissedId(checkId)}
-      className="shrink-0 w-full max-w-[560px] mx-auto max-h-[45vh] overflow-y-auto page-in"
-    />
-  );
+  return null;
 };

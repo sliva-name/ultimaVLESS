@@ -264,7 +264,6 @@ export const DiagnosticsPage: React.FC = () => {
             failedIds={conflicts.failedIds}
             onCloseApp={(appId) => void conflicts.closeApp(appId)}
             onRescan={() => void scanConflicts()}
-            showEmptyState
           />
         </Panel>
       )}

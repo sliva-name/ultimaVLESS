@@ -380,8 +380,10 @@
       }
     },
     "conflicts": {
-      "title": "其他 VPN 或代理应用正在运行",
-      "hint": "它们接管了路由、系统代理或 Xray 自身的流量，因此 TUN 可能无法连接或无法传递流量。请关闭它们并重新连接。",
+      "title": "这些应用妨碍 TUN",
+      "hint": "它们接管了路由、系统代理或 Xray 自身的流量，因此 TUN 可能无法连接或无法传递流量。",
+      "banner": "可能妨碍 TUN：{{apps}}",
+      "details": "详情",
       "category": {
         "vpn": "VPN",
         "proxy": "代理客户端",
@@ -392,12 +394,17 @@
       "closing": "正在关闭…",
       "closeFailed": "无法关闭它 — 请自行退出该应用。",
       "serviceKeepsRunning": "其后台服务仍在运行 — 如果 TUN 仍然失败，请在该应用中断开 VPN。",
-      "serviceOnly": "作为后台服务运行 — 请在该应用中断开或关闭它。",
-      "reconnectHint": "关闭它们后重新连接。",
+      "status": {
+        "tunnel": "所有流量都经过适配器“{{adapter}}” — 请在该应用中断开 VPN。",
+        "vpnOff": "VPN 已关闭 — 目前不会妨碍。",
+        "serviceOnly": "仅后台服务在运行 — 目前不会妨碍。"
+      },
+      "reconnectHint": "关闭或退出它们，然后重新连接。",
       "rescan": "再次检查",
       "dismiss": "隐藏",
       "scanning": "正在寻找其他 VPN 应用…",
       "none": "未找到其他 VPN 或代理应用。",
+      "noneActive": "目前没有妨碍 TUN 的 VPN 或代理应用。",
       "resolved": "完成 — 重新连接以启动 TUN。",
       "scanFailed": "无法检查正在运行的应用：{{error}}"
     },

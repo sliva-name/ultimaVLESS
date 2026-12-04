@@ -226,7 +226,7 @@ function isVirtualLike(name: string, description: string): boolean {
   );
 }
 
-function isVpnLike(name: string, description: string): boolean {
+export function isVpnLike(name: string, description: string): boolean {
   return VPN_ADAPTER_PATTERNS.some(
     (pattern) => pattern.test(name) || pattern.test(description),
   );

@@ -384,8 +384,10 @@
       }
     },
     "conflicts": {
-      "title": "Other VPN or proxy apps are running",
-      "hint": "They take over routes, the system proxy or Xray's own traffic, so TUN may not connect or may pass no traffic. Close them and reconnect.",
+      "title": "These apps get in TUN's way",
+      "hint": "They take over routes, the system proxy or Xray's own traffic, so TUN may not connect or may pass no traffic.",
+      "banner": "May interfere with TUN: {{apps}}",
+      "details": "Details",
       "category": {
         "vpn": "VPN",
         "proxy": "Proxy client",
@@ -396,12 +398,17 @@
       "closing": "Closing…",
       "closeFailed": "Could not close it — quit the app yourself.",
       "serviceKeepsRunning": "Its background service keeps running — if TUN still fails, disconnect the VPN in that app.",
-      "serviceOnly": "Runs as a background service — disconnect or turn it off in that app.",
-      "reconnectHint": "Reconnect after closing them.",
+      "status": {
+        "tunnel": "All traffic goes through the “{{adapter}}” adapter — disconnect the VPN in that app.",
+        "vpnOff": "VPN is off — not in the way right now.",
+        "serviceOnly": "Only its background service is running — not in the way right now."
+      },
+      "reconnectHint": "Turn them off or close them, then reconnect.",
       "rescan": "Check again",
       "dismiss": "Hide",
       "scanning": "Looking for other VPN apps…",
       "none": "No other VPN or proxy apps found.",
+      "noneActive": "No VPN or proxy app is in TUN's way right now.",
       "resolved": "Done — reconnect to bring TUN up.",
       "scanFailed": "Could not check running apps: {{error}}"
     },
