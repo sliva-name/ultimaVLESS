@@ -89,6 +89,8 @@ export function registerIpcHandlers(
     snapshotPublisher,
     recovery,
     sendToRenderer,
+    onSessionEnded: () =>
+      void subscriptionRefreshManager.dropRowKeptForEndedSession(),
   });
   registerHandlers({
     deps,
