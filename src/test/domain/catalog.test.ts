@@ -7,7 +7,11 @@ import {
 import { parseDirectLinksFromText } from '@/main/services/subscription/linkParsing';
 import { applyPingOverlay, collectPingOverlay } from '@/shared/pingOverlay';
 import { uniqueCatalogServers } from '@/shared/serverIdentity';
-import type { VlessConfig } from '@/shared/types';
+import {
+  activeServerIdFromState,
+  type ConnectionState,
+} from '@/main/domain/connection/ConnectionState';
+import type { Subscription, VlessConfig } from '@/shared/types';
 import { makeServer, makeSubscription } from '@/test/factories';
 
 function createRefresh(overrides: Partial<any> = {}) {
@@ -39,6 +43,55 @@ function createRefresh(overrides: Partial<any> = {}) {
   };
   return { deps, manager: createSubscriptionRefreshManager(deps) };
 }
+
+/** Refresh over a catalog, selection and session that keep their state. */
+function createStatefulRefresh(options: {
+  servers?: VlessConfig[];
+  fetch: () => VlessConfig[];
+  subscriptions?: Subscription[];
+  pendingTunReconnect?: () => string | null;
+}) {
+  const state = {
+    servers: options.servers ?? [],
+    selected: null as string | null,
+    session: { type: 'disconnected' } as ConnectionState,
+  };
+  const liveId = () => activeServerIdFromState(state.session);
+  const { manager } = createRefresh({
+    configService: {
+      getSelectedServerId: () => state.selected,
+      setSelectedServerId: (id: string | null) => {
+        state.selected = id;
+      },
+      peekPendingTunReconnect: () => options.pendingTunReconnect?.() ?? null,
+    },
+    subscriptionRepository: {
+      list: () => options.subscriptions ?? [makeSubscription()],
+      getManualLinks: () => '',
+    },
+    serverRepository: {
+      list: () => state.servers,
+      saveAll: (servers: VlessConfig[]) => {
+        state.servers = servers;
+      },
+    },
+    subscriptionService: {
+      fetchAndParseDetailed: async () => ({ configs: options.fetch() }),
+      parseDirectLinksFromText,
+    },
+    connectionManager: {
+      getConnectionState: () => state.session,
+      reconcileActiveServer: liveId,
+    },
+  });
+  const ids = () => state.servers.map((server) => server.uuid);
+  return { manager, state, ids };
+}
+
+const SUB_LINK =
+  'vless://3c1a510c-3862-4e0f-b007-786b0146fc14@sub.example.org:443?type=tcp&security=tls&sni=sub.example.org#Sub';
+const MANUAL_LINK =
+  'vless://11111111-2222-4333-8444-555555555555@manual.example.org:443?type=tcp&security=tls&sni=manual.example.org#Manual';
 
 describe('catalog refresh', () => {
   it('persists refreshed servers without catalog pings', async () => {
@@ -177,38 +230,99 @@ describe('catalog refresh', () => {
       `vless://3c1a510c-3862-4e0f-b007-786b0146fc14@vpn.example.org:443?type=xhttp&security=reality&sni=www.example.com&fp=chrome&pbk=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg&sid=${sid}#My`;
     const sids = ['fdd5', '0154a7', 'c8'];
     let fetches = 0;
-    let stored: VlessConfig[] = [];
-    let selected: string | null = null;
-    const { manager } = createRefresh({
-      configService: {
-        getSelectedServerId: vi.fn(() => selected),
-        setSelectedServerId: vi.fn((id: string | null) => {
-          selected = id;
-        }),
-      },
-      serverRepository: {
-        list: vi.fn(() => stored),
-        saveAll: vi.fn((servers: VlessConfig[]) => {
-          stored = servers;
-        }),
-      },
-      subscriptionService: {
-        fetchAndParseDetailed: vi.fn(async () => ({
-          configs: parseDirectLinksFromText(link(sids[fetches++]!)),
-        })),
-        parseDirectLinksFromText: vi.fn(() => []),
-      },
+    const { manager, state } = createStatefulRefresh({
+      fetch: () => parseDirectLinksFromText(link(sids[fetches++]!)),
     });
 
     await manager.queueRefreshAllSubscriptions('');
     // Picked (or connected and disconnected again): selected, not live.
-    selected = stored[0]!.uuid;
+    state.selected = state.servers[0]!.uuid;
 
     for (const sid of sids.slice(1)) {
       await manager.queueRefreshAllSubscriptions('');
-      expect(stored.map((server) => server.sid)).toEqual([sid]);
-      expect(selected).toBe(stored[0]!.uuid);
+      expect(state.servers.map((server) => server.sid)).toEqual([sid]);
+      expect(state.selected).toBe(state.servers[0]!.uuid);
     }
+  });
+
+  it('removes a selected manual server once its link is gone', async () => {
+    const { manager, state, ids } = createStatefulRefresh({
+      fetch: () => parseDirectLinksFromText(SUB_LINK),
+    });
+    await manager.queueRefreshAllSubscriptions(MANUAL_LINK);
+    const manualId = state.servers.find((s) => s.source === 'manual')!.uuid;
+    state.selected = manualId;
+
+    await manager.queueRefreshAllSubscriptions('');
+
+    expect(ids()).not.toContain(manualId);
+    expect(state.selected).toBeNull();
+  });
+
+  it('drops the row kept for a live session once that session ends', async () => {
+    const { manager, state, ids } = createStatefulRefresh({
+      fetch: () => parseDirectLinksFromText(SUB_LINK),
+    });
+    await manager.queueRefreshAllSubscriptions(MANUAL_LINK);
+    const manualId = state.servers.find((s) => s.source === 'manual')!.uuid;
+    state.session = { type: 'connected', serverId: manualId, mode: 'proxy' };
+
+    // The link is removed while the tunnel runs through it.
+    await manager.queueRefreshAllSubscriptions('');
+    expect(ids()).toContain(manualId);
+    await manager.dropRowKeptForEndedSession();
+    expect(ids()).toContain(manualId);
+
+    state.session = { type: 'disconnected' };
+    await manager.dropRowKeptForEndedSession();
+
+    expect(ids()).not.toContain(manualId);
+    expect(ids()).toHaveLength(1);
+    expect(state.selected).toBeNull();
+  });
+
+  it('leaves that row to an elevated relaunch that resumes it', async () => {
+    let manualId = '';
+    const { manager, state, ids } = createStatefulRefresh({
+      fetch: () => parseDirectLinksFromText(SUB_LINK),
+      pendingTunReconnect: () => manualId,
+    });
+    await manager.queueRefreshAllSubscriptions(MANUAL_LINK);
+    manualId = state.servers.find((s) => s.source === 'manual')!.uuid;
+    state.session = { type: 'connected', serverId: manualId, mode: 'tun' };
+    await manager.queueRefreshAllSubscriptions('');
+
+    state.session = { type: 'disconnected' };
+    await manager.dropRowKeptForEndedSession();
+
+    expect(ids()).toContain(manualId);
+  });
+
+  it('empties the catalog when manual links alone yield no server', async () => {
+    const { manager, state } = createStatefulRefresh({
+      subscriptions: [],
+      fetch: () => [],
+    });
+    await manager.queueRefreshAllSubscriptions(MANUAL_LINK);
+    expect(state.servers).toHaveLength(1);
+
+    // The link was deleted, a note was left in the field.
+    const result = await manager.queueRefreshAllSubscriptions('my server');
+
+    expect(result.configCount).toBe(0);
+    expect(state.servers).toEqual([]);
+  });
+
+  it('keeps the catalog when an enabled subscription comes back empty', async () => {
+    let configs = parseDirectLinksFromText(SUB_LINK);
+    const { manager, state } = createStatefulRefresh({ fetch: () => configs });
+    await manager.queueRefreshAllSubscriptions('');
+
+    configs = [];
+    const result = await manager.queueRefreshAllSubscriptions('');
+
+    expect(result.configCount).toBe(0);
+    expect(state.servers).toHaveLength(1);
   });
 
   it('clears a selection the refresh leaves without a single successor', async () => {

@@ -32,6 +32,8 @@ interface SubscriptionRefreshManagerDeps {
   configService: {
     getSelectedServerId: () => string | null;
     setSelectedServerId: (serverId: string | null) => void;
+    /** Server an elevated relaunch is about to resume in TUN mode. */
+    peekPendingTunReconnect?: () => string | null;
   };
   subscriptionService: {
     fetchAndParseDetailed: (url: string) => Promise<{ configs: VlessConfig[] }>;
@@ -64,13 +66,40 @@ export function stopAllSubscriptionAutoRefreshTimers(): void {
 export function createSubscriptionRefreshManager(
   deps: SubscriptionRefreshManagerDeps,
 ) {
-  let refreshQueue: Promise<RefreshSubscriptionResult> = Promise.resolve({
-    configCount: 0,
-  });
+  let refreshQueue: Promise<unknown> = Promise.resolve();
   let autoRefreshTimer: NodeJS.Timeout | null = null;
+  // The row the last refresh kept only because the session was live on it.
+  let rowKeptForLiveSession: string | null = null;
 
   const notifyStateChanged = () => {
     deps.notifyStateChanged?.();
+  };
+
+  /**
+   * The selected row left the catalog: select the same server under a new
+   * uuid or its only successor at that endpoint, else nothing.
+   */
+  const moveSelectionOffDroppedRow = (
+    selectedId: string | null,
+    previousServers: VlessConfig[],
+    nextServers: VlessConfig[],
+  ): void => {
+    if (
+      !selectedId ||
+      nextServers.some((server) => server.uuid === selectedId)
+    ) {
+      return;
+    }
+    const oldServer = previousServers.find(
+      (server) => server.uuid === selectedId,
+    );
+    const successor = oldServer
+      ? findSelectedServerSuccessor(nextServers, oldServer)
+      : null;
+    logger.info('IPC', 'Selected server left the catalog', {
+      carriedOver: successor !== null,
+    });
+    deps.configService.setSelectedServerId(successor?.uuid ?? null);
   };
 
   const reportSubscriptionRefreshIssue = (reason: string): void => {
@@ -222,8 +251,11 @@ export function createSubscriptionRefreshManager(
       });
     }
 
-    const hasInput = enabled.length > 0 || !!manualLinks.trim();
-    if (effectiveConfigs.length === 0 && hasInput) {
+    // An enabled subscription that came back empty may be a glitch on the
+    // provider's side, so the catalog stays. Manual links are parsed here,
+    // not fetched: an empty result is what the user saved, and the catalog
+    // follows it.
+    if (effectiveConfigs.length === 0 && enabled.length > 0) {
       refreshTimer.end({ configCount: 0, enabledCount: enabled.length });
       return {
         configCount: 0,
@@ -236,28 +268,22 @@ export function createSubscriptionRefreshManager(
     }
 
     deps.serverRepository.saveAll(effectiveConfigs);
+    rowKeptForLiveSession =
+      effectiveConfigs.length !== currentConfigsWithPing.length
+        ? liveServerId
+        : null;
     const remappedLiveId = deps.connectionManager.reconcileActiveServer(
       effectiveConfigs,
       existingServers,
     );
     if (remappedLiveId) {
       deps.configService.setSelectedServerId(remappedLiveId);
-    } else if (
-      selectedIdBeforeRefresh &&
-      !effectiveConfigs.some(
-        (server) => server.uuid === selectedIdBeforeRefresh,
-      )
-    ) {
-      const oldServer = existingServers.find(
-        (server) => server.uuid === selectedIdBeforeRefresh,
+    } else {
+      moveSelectionOffDroppedRow(
+        selectedIdBeforeRefresh,
+        existingServers,
+        effectiveConfigs,
       );
-      const successor = oldServer
-        ? findSelectedServerSuccessor(effectiveConfigs, oldServer)
-        : null;
-      logger.info('IPC', 'Selected server left the catalog', {
-        carriedOver: successor !== null,
-      });
-      deps.configService.setSelectedServerId(successor?.uuid ?? null);
     }
     notifyStateChanged();
     deps.onCatalogRefreshed?.();
@@ -277,8 +303,55 @@ export function createSubscriptionRefreshManager(
     manualLinks: string,
   ): Promise<RefreshSubscriptionResult> => {
     const job = refreshQueue.then(() => refreshAllSubscriptions(manualLinks));
-    refreshQueue = job.catch(() => ({ configCount: 0 }));
+    refreshQueue = job.catch(() => undefined);
     return job;
+  };
+
+  /**
+   * A refresh keeps the live session's row even when no subscription or
+   * manual link serves it any more. Once that session has ended, drop the
+   * row at once rather than at the next refresh: manual links alone run no
+   * timer, so that could be never. A row an elevated relaunch is about to
+   * resume in TUN mode stays for it.
+   */
+  const dropRowKeptForEndedSession = (): Promise<void> => {
+    const job = refreshQueue.then(() => {
+      const keptId = rowKeptForLiveSession;
+      if (!keptId) {
+        return;
+      }
+      const liveId = activeServerIdFromState(
+        deps.connectionManager.getConnectionState(),
+      );
+      if (
+        liveId === keptId ||
+        deps.configService.peekPendingTunReconnect?.() === keptId
+      ) {
+        return;
+      }
+      rowKeptForLiveSession = null;
+      const existingServers = deps.serverRepository.list();
+      const remaining = existingServers.filter(
+        (server) => server.uuid !== keptId,
+      );
+      if (remaining.length === existingServers.length) {
+        return;
+      }
+      logger.info('IPC', 'Dropping the row kept for an ended session', {
+        serverId: keptId.substring(0, 8),
+      });
+      deps.serverRepository.saveAll(remaining);
+      moveSelectionOffDroppedRow(
+        deps.configService.getSelectedServerId(),
+        existingServers,
+        remaining,
+      );
+      notifyStateChanged();
+    });
+    refreshQueue = job.catch(() => undefined);
+    return job.catch((error) => {
+      logger.error('IPC', 'Failed to drop the row of an ended session', error);
+    });
   };
 
   const stopAutoRefreshTimer = (): void => {
@@ -348,6 +421,7 @@ export function createSubscriptionRefreshManager(
 
   return {
     queueRefreshAllSubscriptions,
+    dropRowKeptForEndedSession,
     stopAutoRefreshTimer,
     restartAutoRefreshTimer,
     reportSubscriptionRefreshIssue,

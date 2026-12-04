@@ -16,7 +16,7 @@ function emitter<T extends object>(extra: T): EventEmitter & T {
   return Object.assign(new EventEmitter(), extra);
 }
 
-function setup(mode: 'proxy' | 'tun') {
+function setup(mode: 'proxy' | 'tun', onSessionEnded?: () => void) {
   const deps = {
     xrayService: emitter({ getActivePorts: () => undefined }),
     connectionManager: emitter({
@@ -40,9 +40,30 @@ function setup(mode: 'proxy' | 'tun') {
     snapshotPublisher: snapshotPublisher as any,
     recovery: {} as any,
     sendToRenderer: vi.fn(),
+    onSessionEnded,
   });
   return { deps, snapshotPublisher };
 }
+
+describe('session end wiring', () => {
+  it('reports only a session that went idle', () => {
+    const onSessionEnded = vi.fn();
+    const { deps } = setup('proxy', onSessionEnded);
+
+    for (const phase of [
+      'connecting',
+      'connected',
+      'failed',
+      'disconnecting',
+    ]) {
+      deps.connectionManager.emit('phase-changed', phase);
+    }
+    expect(onSessionEnded).not.toHaveBeenCalled();
+
+    deps.connectionManager.emit('phase-changed', 'idle');
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('TUN conflict check wiring', () => {
   it('checks on every TUN connect attempt and failure, whatever the renderer saw', () => {

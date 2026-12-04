@@ -15,6 +15,8 @@ interface RegisterRuntimeEventsParams {
   snapshotPublisher: SnapshotPublisher;
   recovery: ConnectionRecovery;
   sendToRenderer: (channel: IpcEventChannel, ...args: unknown[]) => void;
+  /** The session went idle: nothing holds a server any more. */
+  onSessionEnded?: () => void;
 }
 
 function syncTrayAndTrafficForPhase(
@@ -57,6 +59,7 @@ export function registerRuntimeEvents({
   snapshotPublisher,
   recovery,
   sendToRenderer,
+  onSessionEnded,
 }: RegisterRuntimeEventsParams): void {
   deps.xrayService.removeAllListeners('unexpected-exit');
   deps.xrayService.on('unexpected-exit', (event) => {
@@ -124,6 +127,9 @@ export function registerRuntimeEvents({
     // Latencies are not probed while a session holds the stack; once it is
     // released the figures shown are whatever the session started with.
     deps.pingRefresh.handleSessionPhase(phase);
+    if (phase === 'idle') {
+      onSessionEnded?.();
+    }
   });
 
   deps.pingRefresh.removeAllListeners('changed');
