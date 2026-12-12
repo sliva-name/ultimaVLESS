@@ -65,7 +65,7 @@ describe('host internet check in TUN mode', () => {
     expect(uplinkAddress).toHaveBeenCalledTimes(1);
   });
 
-  it('defers switching with only WSL and TUN, then sees the returning uplink without a direct probe (KS-26)', async () => {
+  it('defers switching with only WSL and TUN, then sees the returning uplink without a direct probe', async () => {
     const remaining = {
       [TUN_INTERFACE_NAME]: [ipv4(TUN_ADDRESS)],
       'vEthernet (WSL (Hyper-V firewall))': [ipv4('172.24.0.1')],

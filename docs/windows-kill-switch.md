@@ -16,20 +16,9 @@ Microsoft documents [WFP object lifetimes and transactions](https://learn.micros
 
 ## Verification
 
-See the [manual test cases in Russian](windows-kill-switch-test-cases.ru.md) for capture setup, failover scenarios, acceptance criteria and recovery steps.
-
 - `npm run build:kill-switch` uses MSVC and runs offline filter construction and DNS parsing checks.
 - `resources\bin\ultima-wfp.exe status` reads the sublayer. `check-tun` inspects the active adapter. Both return exit code 0 on success.
 - In an elevated shell with no Kill Switch sublayer, `resources\bin\ultima-wfp.exe validate-policy` asks BFE to validate policy changes in a transaction that is always aborted. This does not test packet delivery.
-- For a live test use a disposable Windows VM with console access. Record both IPv4 and IPv6 egress on its uplink from the host. Exercise new and established TCP and UDP flows, DNS, a second uplink and an explicit physical-interface bind. Verify that only the documented exceptions leave the physical NIC during the following sequence.
-
-| Scenario | Expected result |
-| --- | --- |
-| Connect with an IP, then with a hostname | VPN traffic works. Only the latter requires bootstrap DoH. |
-| Stop the first VPN server while a backup works | No direct requests appear between the two encrypted sessions. |
-| Stop all servers, cancel a switch or terminate Xray | Ordinary internet access stays blocked. |
-| Terminate the client and Xray, then restart the client | The policy remains and the client offers recovery even with an empty catalog. |
-| Decline elevation for release | Recovery remains available. |
-| Select Allow direct access or explicitly disconnect a working session | Status becomes off and ordinary connectivity returns. |
+- Use a disposable Windows VM with local console access for live policy verification. Capture traffic outside the guest on each uplink.
 
 Emergency recovery from a local administrator console is `resources\bin\ultima-wfp.exe unlock` from the installed app directory. Restarting Windows also clears static filters. Never remove unrelated WFP rules.
