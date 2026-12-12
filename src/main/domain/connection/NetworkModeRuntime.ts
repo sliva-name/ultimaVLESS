@@ -9,12 +9,14 @@ import type { XrayStartOptions } from '@/main/services/XrayService';
 import { isLinuxIpv6Available } from '@/main/services/tunRoute/linuxIpv6';
 import { bindProxyEndpointToIp } from './bindProxyEndpoint';
 import type { ConnectionSpec } from './ConnectionSpec';
+import type { WindowsKillSwitch } from '@/main/services/WindowsKillSwitch';
 
 export interface PreparedConnection {
   spec: ConnectionSpec;
   server: VlessConfig;
   xrayOptions?: XrayStartOptions;
   routingPlan?: TunRoutingPlan;
+  guardedEndpoint?: VlessConfig;
 }
 
 export interface NetworkModeRuntime {
@@ -48,11 +50,36 @@ export function createTunNetworkRuntime(
   routeService: Pick<TunRouteService, 'prepareRoutingPlan'>,
   configService: Pick<ConfigService, 'getPerformanceSettings'>,
   platform: NodeJS.Platform = process.platform,
+  guard?: Pick<WindowsKillSwitch, 'resolve' | 'authorize'>,
+  chainVia?: (server: VlessConfig) => VlessConfig | undefined,
 ): NetworkModeRuntime {
   return {
     mode: 'tun',
     async prepare(spec: ConnectionSpec): Promise<PreparedConnection> {
       const perf = configService.getPerformanceSettings();
+      if (spec.protectTun) {
+        if (platform !== 'win32' || !guard || !chainVia)
+          throw new Error('Kill Switch unavailable');
+        const via = chainVia(spec.server);
+        const hop = via ?? spec.server;
+        const ip = await guard.resolve(hop.address, perf.remoteDnsServers);
+        const endpoint = bindProxyEndpointToIp(hop, ip);
+        const routingPlan = await routeService.prepareRoutingPlan(endpoint);
+        await guard.authorize('allow', endpoint);
+        return {
+          spec,
+          server: via ? spec.server : endpoint,
+          guardedEndpoint: endpoint,
+          routingPlan,
+          xrayOptions: {
+            outboundInterface: routingPlan.outboundInterface || undefined,
+            guardedVia: via ? endpoint : null,
+            // The independent WFP policy already covers DNS. Do not have
+            // Xray install another WFP policy with broad app permits.
+            blockDnsLeaks: false,
+          },
+        };
+      }
       const routingPlan =
         platform === 'win32'
           ? await routeService.prepareRoutingPlan(spec.server)
@@ -74,7 +101,12 @@ export function createTunNetworkRuntime(
       };
     },
     // Xray adds the TUN routes when it starts and removes them when it exits.
-    async activate(): Promise<void> {},
+    async activate(prepared): Promise<void> {
+      if (prepared.guardedEndpoint) {
+        if (!guard) throw new Error('Kill Switch unavailable');
+        await guard.authorize('attach', prepared.guardedEndpoint);
+      }
+    },
     async deactivate(): Promise<void> {},
   };
 }

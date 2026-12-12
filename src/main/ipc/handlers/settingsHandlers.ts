@@ -156,6 +156,15 @@ export function registerSettingsHandlers({
         );
       }
       const changed = deps.configService.getConnectionMode() !== mode;
+      if (
+        changed &&
+        mode !== 'tun' &&
+        deps.connectionManager.getKillSwitchStatus?.()
+      ) {
+        throw new Error(
+          'Kill Switch: disconnect or release the block before switching to proxy mode.',
+        );
+      }
       deps.configService.setConnectionMode(mode);
       notifySnapshot('settings');
       if (changed && phase === 'connected') {

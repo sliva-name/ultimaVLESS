@@ -13,6 +13,7 @@ import { throwIfAborted } from './abort';
 import type { ConnectionSpec } from './ConnectionSpec';
 import type { NetworkModeRuntime } from './NetworkModeRuntime';
 import type { RuntimeValidator } from './RuntimeValidator';
+import type { WindowsKillSwitch } from '@/main/services/WindowsKillSwitch';
 
 export interface RuntimeStatus {
   xrayRunning: boolean;
@@ -27,6 +28,7 @@ export interface XrayRuntime {
     options?: XrayStartOptions,
   ): Promise<void>;
   stop(): void;
+  awaitPendingStop?(): Promise<void>;
   isRunning(): boolean;
   startStaging?(
     server: ConnectionSpec['server'],
@@ -53,6 +55,7 @@ export function createConnectionRuntime(deps: {
   proxy: NetworkModeRuntime;
   tun: NetworkModeRuntime;
   validator?: RuntimeValidator;
+  guard?: Pick<WindowsKillSwitch, 'lock' | 'status'>;
 }): ConnectionRuntime {
   let activeMode: ConnectionMode | null = null;
   let activePorts: RuntimePorts = { ...PRIMARY_RUNTIME_PORTS };
@@ -66,6 +69,31 @@ export function createConnectionRuntime(deps: {
   const engaged: Record<ConnectionMode, boolean> = { proxy: false, tun: false };
 
   const xray = deps.xray as XrayRuntime;
+
+  // Keep the system block independent of Xray's lifetime. Neither failed
+  // validation, cancellation nor exhausting the candidates releases it.
+  async function protect(spec: ConnectionSpec): Promise<void> {
+    if (spec.protectTun) {
+      if (!deps.guard || spec.mode !== 'tun')
+        throw new Error('Kill Switch unavailable');
+      await deps.guard.lock();
+    } else if (deps.guard?.status) {
+      throw new Error(
+        'Kill Switch: release the network block before connecting without protection.',
+      );
+    }
+  }
+
+  async function stopCore(): Promise<void> {
+    xray.stop();
+    if (deps.guard?.status) {
+      await xray.awaitPendingStop?.();
+      if (xray.isRunning())
+        throw new Error(
+          'Kill Switch: waiting for Xray to stop. Retry disconnect.',
+        );
+    }
+  }
 
   const networkFor = (mode: ConnectionMode): NetworkModeRuntime =>
     mode === 'tun' ? deps.tun : deps.proxy;
@@ -84,7 +112,7 @@ export function createConnectionRuntime(deps: {
   }
 
   async function tearDown(): Promise<void> {
-    xray.stop();
+    await stopCore();
     await deactivateNetwork(false);
     activeMode = null;
     activePorts = { ...PRIMARY_RUNTIME_PORTS };
@@ -177,6 +205,7 @@ export function createConnectionRuntime(deps: {
 
   return {
     async start(spec: ConnectionSpec, signal?: AbortSignal): Promise<void> {
+      if (spec.protectTun || deps.guard?.status) await protect(spec);
       await tearDown();
       try {
         await bringUp(spec, signal, { validate: false });
@@ -191,6 +220,7 @@ export function createConnectionRuntime(deps: {
     },
 
     async switch(spec: ConnectionSpec, signal?: AbortSignal): Promise<void> {
+      if (spec.protectTun || deps.guard?.status) await protect(spec);
       const canStage =
         spec.mode === 'proxy' &&
         activeMode === 'proxy' &&
@@ -214,7 +244,7 @@ export function createConnectionRuntime(deps: {
       }
 
       const keepProxy = activeMode === 'proxy' && spec.mode === 'proxy';
-      xray.stop();
+      await stopCore();
       await deactivateNetwork(keepProxy);
       try {
         await bringUp(spec, signal, { validate: true });

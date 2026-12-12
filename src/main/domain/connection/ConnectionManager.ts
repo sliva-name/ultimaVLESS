@@ -49,6 +49,11 @@ import {
   type ConnectionPolicy,
 } from './ConnectionPolicy';
 import { SessionPolicyState } from './SessionPolicyState';
+import {
+  windowsKillSwitch,
+  type WindowsKillSwitch,
+} from '@/main/services/WindowsKillSwitch';
+import { resolveChainVia } from '@/main/services/serverChain';
 import type { ServerRepository } from '@/main/domain/server/ServerRepository';
 import { getServerRepository } from '@/main/infrastructure/persistence/ElectronServerRepository';
 import { isSameServerIdentity } from '@/shared/serverIdentity';
@@ -86,6 +91,10 @@ interface ConnectionManagerDeps {
   serverRepository?: ServerRepository;
   policy?: ConnectionPolicy;
   isHostOffline?: (mode: ConnectionMode) => boolean | Promise<boolean>;
+  guard?: Pick<
+    WindowsKillSwitch,
+    'status' | 'lock' | 'unlock' | 'authorize' | 'resolve' | 'recover'
+  >;
 }
 
 export class ConnectionManagerRelaunchError extends Error {
@@ -153,6 +162,7 @@ export class ConnectionManager extends EventEmitter {
       routeService: tunRouteService,
       coreService: xrayService,
       recoveryGate: startupRecovery,
+      guard: windowsKillSwitch,
     },
   ) {
     super();
@@ -172,7 +182,14 @@ export class ConnectionManager extends EventEmitter {
       createConnectionRuntime({
         xray: deps.coreService,
         proxy: createProxyNetworkRuntime(deps.proxyService),
-        tun: createTunNetworkRuntime(deps.routeService, deps.configService),
+        tun: createTunNetworkRuntime(
+          deps.routeService,
+          deps.configService,
+          process.platform,
+          deps.guard,
+          resolveChainVia,
+        ),
+        guard: deps.guard,
         validator: createRuntimeValidator({
           getXrayHealthStatus: () => deps.coreService.getHealthStatus(),
         }),
@@ -185,6 +202,16 @@ export class ConnectionManager extends EventEmitter {
 
   public getPhase(): SessionPhase {
     return connectionStateToSessionPhase(this.state);
+  }
+
+  public getKillSwitchStatus() {
+    return this.deps.guard?.status;
+  }
+
+  public async recoverKillSwitch(): Promise<void> {
+    if (!this.deps.guard?.status) return;
+    await this.deps.guard.recover();
+    this.emit('policy-changed');
   }
 
   public getLastError(): string | null {
@@ -262,9 +289,15 @@ export class ConnectionManager extends EventEmitter {
   }
 
   private buildSpec(server: VlessConfig): ConnectionSpec {
+    const mode = this.deps.configService.getConnectionMode();
+    const protectTun =
+      mode === 'tun' &&
+      this.deps.guard &&
+      this.deps.configService.getPerformanceSettings().tunKillSwitch;
     return {
       server,
-      mode: this.deps.configService.getConnectionMode(),
+      mode,
+      ...(protectTun ? { protectTun: true } : {}),
       ports: this.deps.constants.ports,
     };
   }
@@ -291,7 +324,11 @@ export class ConnectionManager extends EventEmitter {
     if (this.deps.isHostOffline) {
       return this.deps.isHostOffline(mode);
     }
-    return isHostInternetUnavailable(mode);
+    return isHostInternetUnavailable(
+      mode,
+      process.platform,
+      !!this.getKillSwitchStatus(),
+    );
   }
 
   private retargetSwitch(toId: string): void {
@@ -506,8 +543,15 @@ export class ConnectionManager extends EventEmitter {
   }
 
   public disconnect(
-    options: { preservePendingTunReconnect?: boolean } = {},
+    options: {
+      preservePendingTunReconnect?: boolean;
+      preserveKillSwitch?: boolean;
+    } = {},
   ): Promise<void> {
+    // Cancel is not consent to use the physical network. The idle screen
+    // offers a separate release action, even with no server selected.
+    const cancelling =
+      this.state.type === 'switching' || this.state.type === 'starting';
     this.abortCurrentOperation();
     return this.enqueue(
       () => ({
@@ -524,6 +568,13 @@ export class ConnectionManager extends EventEmitter {
           message: 'Disconnected',
         });
         await this.runtime.stop();
+        if (
+          !cancelling &&
+          !options.preserveKillSwitch &&
+          this.deps.guard?.status
+        ) {
+          await this.deps.guard.unlock();
+        }
       },
     );
   }

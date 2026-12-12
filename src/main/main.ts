@@ -115,6 +115,9 @@ async function stopNetworkStack(reason: QuitReason): Promise<void> {
   // not leave a stale flag that the next launch would auto-resume.
   await connectionManager.disconnect({
     preservePendingTunReconnect: reason === 'elevated-relaunch',
+    // Only an explicit Disconnect may open the network. A quit can also
+    // mean an upgrade, OS shutdown, or privilege hand-off.
+    preserveKillSwitch: true,
   });
 }
 
@@ -126,6 +129,13 @@ async function stopNetworkStack(reason: QuitReason): Promise<void> {
  */
 async function recoverOrphanedNetworkState(): Promise<void> {
   const recoveryTimer = new PerfTimer('Startup', 'recoverOrphanedNetworkState');
+  try {
+    const { connectionManager } =
+      await import('./domain/connection/ConnectionManager');
+    await connectionManager.recoverKillSwitch();
+  } catch (error) {
+    logger.error('Main', 'Failed to inspect Kill Switch state', error);
+  }
   try {
     const { stopOrphanedXrayCores } =
       await import('./services/xray/orphanedCores');

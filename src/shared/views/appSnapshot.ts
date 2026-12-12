@@ -36,6 +36,8 @@ export function isSessionPhaseSelectable(phase: SessionPhase): boolean {
 }
 
 export interface AppSessionSnapshot {
+  /** Recovery means an earlier attempt may have left machine-wide filters. */
+  killSwitch?: 'active' | 'recovery';
   phase: SessionPhase;
   activeServerId: string | null;
   lastError: string | null;

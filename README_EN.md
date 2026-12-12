@@ -127,6 +127,14 @@ Transports: RAW (TCP), XHTTP, WebSocket, gRPC, HTTPUpgrade, mKCP. REALITY and Vi
 - **Linux** — needs a PolicyKit agent (`pkexec`) so the client can ask for rights, or running as root.
 - **macOS** — TUN is not available, use Proxy.
 
+### Kill Switch on Windows
+
+Disconnect, open **Settings → Mode and network → Kill Switch**, enable it and save. Approve UAC on your next TUN connection. Look for the protection indicator in the window.
+
+This option is off by default. It blocks direct connections across the computer, including LAN access, and suspends split routing. VPN hostnames require a configured resolver that supports DNS over HTTPS. You can also use a server IP and keep the hostname in SNI.
+
+The block survives server switches, failures, cancellation and app exit. Select **Disconnect** while connected or **Allow direct access** after a failure. If the app is unavailable, restart Windows. After reboot, protection starts at the next TUN connection. See [policy and verification](docs/windows-kill-switch.md).
+
 ## Where things are
 
 | Section | What is there |
@@ -183,6 +191,8 @@ How the mobile version works and how to build it — in [mobile/README.md](mobil
 ## Building from source
 
 Requires Node.js 22.
+
+Windows builds also need Visual Studio Build Tools with Desktop development with C++ (x64) and a Windows SDK. Run `npm run build:kill-switch` before the first development launch. The application build runs it automatically.
 
 ```bash
 npm ci

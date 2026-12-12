@@ -12,6 +12,15 @@ permissions:
   contents: read
 
 jobs:
+  windows-kill-switch:
+    name: Windows Kill Switch offline tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: node scripts/build-kill-switch.mjs
+      - name: Validate WFP rules in an aborted transaction
+        run: .\resources\bin\ultima-wfp.exe validate-policy
+
   verify:
     name: Typecheck, lint & test
     runs-on: ubuntu-latest

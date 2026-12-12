@@ -111,6 +111,97 @@ function createSession(overrides: Partial<any> = {}) {
 }
 
 describe('session lifecycle', () => {
+  it('keeps WFP after losing the only server, on crash cleanup and app quit, until manual disconnect', async () => {
+    const guard = { status: 'active', unlock: vi.fn() };
+    const { session, server, stop, start } = createSession({
+      guard,
+      configService: {
+        getConnectionMode: () => 'tun',
+        getPerformanceSettings: () => ({ tunKillSwitch: true }),
+        clearPendingTunReconnect: vi.fn(),
+        setSelectedServerId: vi.fn(),
+      },
+    });
+    await session.connect(server.uuid);
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ protectTun: true }),
+      expect.any(AbortSignal),
+    );
+    await session.handleRuntimeFailure('Xray exited');
+    expect(session.getPhase()).toBe('failed');
+    expect(stop).toHaveBeenCalled();
+    await session.disconnect({ preserveKillSwitch: true });
+    expect(guard.unlock).not.toHaveBeenCalled();
+    await session.disconnect();
+    expect(guard.unlock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the Kill Switch across exhausted auto-switch candidates', async () => {
+    const guard = { status: 'active', unlock: vi.fn() };
+    const next = makeServer({ uuid: 'fallback', security: 'tls' });
+    const { session, server, switchRuntime } = createSession({
+      guard,
+      configService: {
+        getServers: () => [server, next],
+        getConnectionMode: () => 'tun',
+        getPerformanceSettings: () => ({ tunKillSwitch: true }),
+        clearPendingTunReconnect: vi.fn(),
+        setSelectedServerId: vi.fn(),
+      },
+    });
+    await session.connect(server.uuid);
+    switchRuntime.mockRejectedValue(new Error('offline'));
+    vi.useFakeTimers();
+    try {
+      await session.handleHealthFailure({
+        server,
+        blocking: true,
+        reason: 'timeout',
+      });
+      await vi.runAllTimersAsync();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(switchRuntime).toHaveBeenCalledWith(
+      expect.objectContaining({ protectTun: true, server: next }),
+      expect.any(AbortSignal),
+    );
+    expect(session.getPhase()).toBe('failed');
+    expect(guard.unlock).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes cancelling a switch from explicitly allowing direct access', async () => {
+    const guard = { status: 'active', unlock: vi.fn() };
+    const { session, server, switchRuntime } = createSession({
+      guard,
+      configService: {
+        getConnectionMode: () => 'tun',
+        getPerformanceSettings: () => ({ tunKillSwitch: true }),
+        clearPendingTunReconnect: vi.fn(),
+        setSelectedServerId: vi.fn(),
+      },
+    });
+    await session.connect(server.uuid);
+    let finish!: () => void;
+    switchRuntime.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const switching = session.switchToServer(makeServer({ uuid: 'other' }));
+    await vi.waitFor(() => expect(switchRuntime).toHaveBeenCalled());
+    const cancel = session.disconnect();
+    finish();
+    await expect(switching).rejects.toBeInstanceOf(
+      ConnectionOperationAbortedError,
+    );
+    await cancel;
+    expect(session.getPhase()).toBe('idle');
+    expect(guard.unlock).not.toHaveBeenCalled();
+    await session.disconnect();
+    expect(guard.unlock).toHaveBeenCalledOnce();
+  });
+
   it('connects through the runtime and arms health probes', async () => {
     const { session, deps, server, start, stop } = createSession();
 

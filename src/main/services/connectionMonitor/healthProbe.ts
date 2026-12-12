@@ -44,6 +44,7 @@ interface TunnelProbeOptions {
 }
 
 interface RunConnectionHealthProbeOptions {
+  directBlocked?: boolean;
   getXrayHealthStatus: () => XrayHealthStatus;
   connectionMode: ConnectionMode;
   tunnelProbe?: TunnelProbeOptions;
@@ -94,6 +95,7 @@ function getXrayFailureReason(xrayState: XrayHealthStatus): string {
 export async function isHostInternetUnavailable(
   connectionMode: ConnectionMode,
   platform: NodeJS.Platform = process.platform,
+  directBlocked = false,
 ): Promise<boolean> {
   if (connectionMode !== 'tun') {
     return !(await probeDirectInternetConnectivity());
@@ -102,7 +104,8 @@ export async function isHostInternetUnavailable(
   if (addresses.length === 0) {
     return true;
   }
-  if (platform !== 'win32') {
+  // A direct probe would be blocked by our own policy and suppress failover.
+  if (directBlocked || platform !== 'win32') {
     return false;
   }
   return !(await probeInternetFromLocalAddresses(addresses));
@@ -110,6 +113,7 @@ export async function isHostInternetUnavailable(
 
 export async function runConnectionHealthProbe({
   getXrayHealthStatus,
+  directBlocked,
   connectionMode,
   tunnelProbe,
   ports,
@@ -147,7 +151,11 @@ export async function runConnectionHealthProbe({
     signal,
   });
   if (!tunnelOk) {
-    const hostOffline = await isHostInternetUnavailable(connectionMode);
+    const hostOffline = await isHostInternetUnavailable(
+      connectionMode,
+      process.platform,
+      directBlocked,
+    );
     if (hostOffline) {
       return {
         type: 'host-offline',

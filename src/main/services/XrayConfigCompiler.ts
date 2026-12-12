@@ -20,6 +20,8 @@ export interface XrayRuntimeContext {
   ports?: RuntimePorts;
   /** The server `profile` is reached through (a proxy chain), if any. */
   via?: VlessConfig;
+  /** The strict WFP policy permits only the VPN endpoint on the uplink. */
+  killSwitch?: boolean;
 }
 
 export class XrayConfigCompiler {
@@ -37,10 +39,19 @@ export class XrayConfigCompiler {
   }
 
   private static withDefaults(runtime: XrayRuntimeContext): XrayRuntimeContext {
+    const perf = runtime.performanceSettings ?? DEFAULT_PERFORMANCE_SETTINGS;
     return {
       ...runtime,
       performanceSettings:
-        runtime.performanceSettings ?? DEFAULT_PERFORMANCE_SETTINGS,
+        runtime.killSwitch && runtime.connectionMode === 'tun'
+          ? {
+              ...perf,
+              routingMode: 'all',
+              bypassDomains: [],
+              bypassIps: [],
+              directApps: [],
+            }
+          : perf,
     };
   }
 

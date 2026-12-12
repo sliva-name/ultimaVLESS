@@ -23,6 +23,7 @@ import { DnsPage } from '@/renderer/pages/settings/DnsPage';
 import { CorePage } from '@/renderer/pages/settings/CorePage';
 import { ConflictingAppsPanel } from '@/renderer/components/ConflictingAppsPanel';
 import { TunConflictNotice } from '@/renderer/components/TunConflictNotice';
+import { KillSwitchNotice } from '@/renderer/components/KillSwitchNotice';
 import { useModeChange } from '@/renderer/hooks/useModeChange';
 import type { NetworkSettings } from '@/renderer/hooks/useNetworkSettings';
 import type {
@@ -176,6 +177,48 @@ describe('TUN adapter picker', () => {
         'У адаптера «VirtualBox Host-Only Network» нет шлюза по умолчанию — TUN не сможет достучаться через него до сервера.',
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe('Windows Kill Switch', () => {
+  it('opts in explicitly and covers DNS without changing the saved DNS preference', async () => {
+    const api = renderNetworkPage();
+    const toggle = await screen.findByRole('switch', { name: 'Kill Switch' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle);
+    expect(
+      screen.getByRole('switch', { name: 'Блокировать утечки DNS' }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() =>
+      expect(api.setPerformanceSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tunKillSwitch: true,
+          tunBlockDnsLeaks: false,
+        }),
+      ),
+    );
+  });
+  it('offers recovery without a selected server and reports unlock errors', async () => {
+    const api = createElectronApiMock();
+    installElectronApiMock(api);
+    api.disconnect.mockResolvedValue({ ok: false });
+    const session = {
+      ...makeAppSnapshot().session,
+      killSwitch: 'active' as const,
+    };
+    const { rerender } = render(
+      <KillSwitchNotice session={{ ...session, phase: 'switching' }} />,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(<KillSwitchNotice session={{ ...session, phase: 'failed' }} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Разрешить прямой доступ' }),
+    );
+    expect(
+      await screen.findByText(/Не удалось снять блокировку/),
+    ).toBeInTheDocument();
+    expect(api.disconnect).toHaveBeenCalledOnce();
   });
 });
 

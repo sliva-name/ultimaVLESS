@@ -40,6 +40,18 @@ afterEach(() => {
 });
 
 describe('host internet check in TUN mode', () => {
+  it('does not misread the Kill Switch as loss of the uplink', async () => {
+    stubInterfaces({ Ethernet: [ipv4('192.0.2.10')] });
+    uplinkProbe.mockResolvedValue(false);
+    await expect(isHostInternetUnavailable('tun', 'win32', true)).resolves.toBe(
+      false,
+    );
+    expect(uplinkProbe).not.toHaveBeenCalled();
+    stubInterfaces({});
+    await expect(isHostInternetUnavailable('tun', 'win32', true)).resolves.toBe(
+      true,
+    );
+  });
   it('is offline without a non-TUN address, before any probe', async () => {
     stubInterfaces({
       [TUN_INTERFACE_NAME]: [ipv4(TUN_ADDRESS)],

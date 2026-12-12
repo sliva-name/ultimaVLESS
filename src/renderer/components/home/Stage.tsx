@@ -176,24 +176,28 @@ export const Stage: React.FC<StageProps> = ({
           ? t('status.disconnectingHint')
           : '';
 
-  const routingSummary = routing
-    ? [
-        t(
-          routing.routingMode === 'sites'
-            ? 'home.routingSites'
-            : routing.routingMode === 'apps'
-              ? 'home.routingApps'
-              : 'home.routingAll',
-        ),
-        routing.bypassDomains.length + routing.bypassIps.length > 0
-          ? t('count.exclusions', {
-              count: routing.bypassDomains.length + routing.bypassIps.length,
-            })
-          : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : null;
+  const routingSummary =
+    session.killSwitch === 'active'
+      ? t('home.routingAll')
+      : routing
+        ? [
+            t(
+              routing.routingMode === 'sites'
+                ? 'home.routingSites'
+                : routing.routingMode === 'apps'
+                  ? 'home.routingApps'
+                  : 'home.routingAll',
+            ),
+            routing.bypassDomains.length + routing.bypassIps.length > 0
+              ? t('count.exclusions', {
+                  count:
+                    routing.bypassDomains.length + routing.bypassIps.length,
+                })
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : null;
 
   return (
     <div className="flex-[1_0_auto] flex flex-col items-center justify-center gap-5 p-8">

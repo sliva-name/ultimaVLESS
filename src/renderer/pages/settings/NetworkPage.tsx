@@ -33,7 +33,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   onModeChange,
 }) => {
   const { t, i18n } = useTranslation();
-  const { isConnectionBusy } = useAppSnapshotContext();
+  const { isConnectionBusy, snapshot } = useAppSnapshotContext();
   const locked = useSettingsLock();
   const {
     connectionMode,
@@ -111,7 +111,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           value={connectionMode}
           onChange={onModeChange}
           // A connected session reconnects in the picked mode; only in-flight work locks.
-          disabled={isConnectionBusy}
+          disabled={isConnectionBusy || !!snapshot.session.killSwitch}
           isDisabled={(mode) => mode === 'tun' && tunUnavailable}
           options={[
             {
@@ -174,11 +174,26 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           )}
           <RowGroup>
             <Row
+              label={t('settings.network.tunKillSwitch')}
+              hint={t('settings.network.tunKillSwitchHint')}
+              trailing={
+                <Toggle
+                  checked={perfSettings.tunKillSwitch}
+                  disabled={!!snapshot.session.killSwitch}
+                  onChange={(v) => updatePerfField('tunKillSwitch', v)}
+                  ariaLabel={t('settings.network.tunKillSwitch')}
+                />
+              }
+            />
+            <Row
               label={t('settings.network.tunBlockDnsLeaks')}
               hint={t('settings.network.tunBlockDnsLeaksHint')}
               trailing={
                 <Toggle
-                  checked={perfSettings.tunBlockDnsLeaks}
+                  checked={
+                    perfSettings.tunKillSwitch || perfSettings.tunBlockDnsLeaks
+                  }
+                  disabled={perfSettings.tunKillSwitch}
                   onChange={(v) => updatePerfField('tunBlockDnsLeaks', v)}
                   ariaLabel={t('settings.network.tunBlockDnsLeaks')}
                 />

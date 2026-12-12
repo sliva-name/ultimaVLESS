@@ -40,6 +40,8 @@ export interface XrayUnexpectedExitEvent {
 }
 
 export interface XrayStartOptions {
+  /** The exact first hop authorized by WFP. Null means no chain. */
+  guardedVia?: VlessConfig | null;
   /** TUN: adapter alias Xray binds its sockets to (`autoOutboundsInterface`). */
   outboundInterface?: string;
   /** Windows TUN: WFP filters against DNS leaks. */
@@ -201,7 +203,11 @@ export class XrayService extends EventEmitter {
         tunSplitDefaultRoute: options.tunSplitDefaultRoute,
         ports,
         performanceSettings: configService.getPerformanceSettings(),
-        via: resolveChainVia(config),
+        killSwitch: options.guardedVia !== undefined,
+        via:
+          options.guardedVia === undefined
+            ? resolveChainVia(config)
+            : (options.guardedVia ?? undefined),
       });
     } catch (e) {
       const error = e instanceof Error ? e : new Error(String(e));
@@ -1012,7 +1018,7 @@ export class XrayService extends EventEmitter {
     return waitForExit;
   }
 
-  private async awaitPendingStop(): Promise<void> {
+  public async awaitPendingStop(): Promise<void> {
     const waits = [this.stopWaitPromise, ...this.pendingExitWaits].filter(
       (wait): wait is Promise<void> => wait != null,
     );
