@@ -10,6 +10,8 @@ The desktop client uses Windows Filtering Platform (WFP) directly. Windows Base 
 4. After Xray starts, the helper checks the Wintun adapter, alias and local address. Traffic on that interface is authorized by interface LUID and local address. Public split-routing exclusions are suspended. Physical LAN access, independent connectivity probes, port hopping, additional peer endpoints and other direct connections are blocked. Profiles requiring multiple physical endpoints may fail. The system-wide block can interrupt remote desktop sessions. Only enable it where you have local access.
 5. The client keeps the block on failed startup, validation failure, cancellation, loss of the server, Xray failure, app quit and update. Reconnect in TUN mode or deliberately release the block with Disconnect or Allow direct access. Release removes only the application's own filter keys and sublayer. An unknown recovery state does not establish that the block is working.
 
+If a tunnel probe fails, the protected client checks the Windows IPv4 default route outside TUN and respects the selected adapter. A WSL address alone cannot trigger failover. If the route is missing or unreadable, the monitor defers switching until a later check. A valid route can still outlast an upstream outage. Kill Switch does not send direct connectivity probes to distinguish that case.
+
 Microsoft documents [WFP object lifetimes and transactions](https://learn.microsoft.com/en-us/windows/win32/fwp/object-management) and [ALE flow reauthorization after policy changes](https://learn.microsoft.com/en-us/windows/win32/fwp/ale-re-authorization).
 
 ## Verification

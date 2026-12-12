@@ -28,6 +28,7 @@ import {
 } from './tunRoute/routeStateStore';
 import {
   createWindowsNativeRouting,
+  NATIVE_ROUTE_COMMAND_TIMEOUT_MS,
   supportsNativeHostRoutes,
   type WindowsNativeRouting,
 } from './tunRoute/windowsNativeRouting';
@@ -126,6 +127,22 @@ export class TunRouteService {
   private getPreferredInterface(): string | null {
     if (this.platform !== 'win32') return null;
     return configService.getPerformanceSettings().tunOutboundInterface || null;
+  }
+
+  /** Read the same non-TUN route used for connection, without DNS or a network probe. */
+  public async getUplinkAddress(): Promise<string | null> {
+    if (this.platform !== 'win32') return null;
+    try {
+      const route = await this.getDefaultRoute(
+        this.getPreferredInterface(),
+        NATIVE_ROUTE_COMMAND_TIMEOUT_MS,
+      );
+      return route?.localAddress ?? null;
+    } catch (error) {
+      // Defer failover until a later health check can confirm a route.
+      logger.warn('TunRouteService', 'Uplink route check failed', error);
+      return null;
+    }
   }
 
   /**
@@ -247,6 +264,7 @@ export class TunRouteService {
 
   private async getDefaultRoute(
     preferredInterface: string | null = null,
+    fallbackTimeoutMs?: number,
   ): Promise<DefaultRouteInfo | null> {
     if (this.nativeRouting) {
       const native = await this.nativeRouting.discoverDefaultRoute(
@@ -263,7 +281,7 @@ export class TunRouteService {
     }
     const out = await this.runPowerShell(
       getDefaultRouteScript(preferredInterface ?? undefined),
-      { allowNonZeroExit: true },
+      { allowNonZeroExit: true, timeoutMs: fallbackTimeoutMs },
     );
     const match = out.trim().match(/^(\d+)\|([^\s|]+)\|([^|]+)(?:\|(.*))?$/);
     if (!match) return null;

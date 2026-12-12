@@ -93,6 +93,47 @@ beforeEach(() => {
   });
 });
 
+describe('Kill Switch uplink discovery (Windows)', () => {
+  it('respects a pinned adapter and rechecks its route after wake-up', async () => {
+    vi.mocked(configService.getPerformanceSettings).mockReturnValue({
+      ...DEFAULT_PERFORMANCE_SETTINGS,
+      tunOutboundInterface: 'Wi-Fi',
+    });
+    const native = createNativeFake();
+    native.discoverDefaultRoute
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(DEFAULT_ROUTE);
+    const { service } = createService({ native });
+    const fallback = vi
+      .spyOn(service as any, 'runPowerShell')
+      .mockResolvedValue('');
+
+    await expect(service.getUplinkAddress()).resolves.toBeNull();
+    await expect(service.getUplinkAddress()).resolves.toBe(
+      DEFAULT_ROUTE.localAddress,
+    );
+    expect(native.discoverDefaultRoute.mock.calls).toEqual([
+      ['Wi-Fi'],
+      ['Wi-Fi'],
+    ]);
+    expect(fallback).toHaveBeenCalledTimes(1);
+    expect(fallback.mock.calls[0][0]).toContain(
+      Buffer.from('Wi-Fi').toString('base64'),
+    );
+  });
+
+  it('uses the fallback route and defers on missing addresses or discovery errors', async () => {
+    const { service } = createService();
+    vi.spyOn(service as any, 'runPowerShell')
+      .mockResolvedValueOnce('12|192.168.1.1|Ethernet|192.168.1.10')
+      .mockResolvedValueOnce('12|192.168.1.1|Ethernet|')
+      .mockRejectedValueOnce(new Error('timeout'));
+    await expect(service.getUplinkAddress()).resolves.toBe('192.168.1.10');
+    await expect(service.getUplinkAddress()).resolves.toBeNull();
+    await expect(service.getUplinkAddress()).resolves.toBeNull();
+  });
+});
+
 describe('TunRouteService routing plan (Windows)', () => {
   it('discovers the default route natively and never spawns PowerShell', async () => {
     const native = createNativeFake({

@@ -8,6 +8,7 @@ import {
   probeInternetFromLocalAddresses,
 } from '../networkProbe';
 import { TUN_ADDRESS, TUN_INTERFACE_NAME } from '../tunRoute/constants';
+import { tunRouteService } from '../TunRouteService';
 
 export type ConnectionHealthProbeResult =
   | {
@@ -86,11 +87,10 @@ function getXrayFailureReason(xrayState: XrayHealthStatus): string {
 }
 
 /**
- * In TUN mode a plain direct probe is useless: it would be routed through the
- * tunnel itself. An adapter can keep its address while its uplink is gone
- * (Wi-Fi, ISP), so on Windows the probe is bound to the adapters' own
- * addresses and leaves past TUN. Elsewhere a bound socket is still routed by
- * destination only, so the adapter having an address is all we can tell.
+ * A plain probe in TUN mode would use the tunnel itself. On Windows we
+ * normally bind probes to the adapters' own addresses. Under Kill Switch
+ * only local route information is available. Other platforms use addresses
+ * alone because binding a socket there does not bypass the tunnel.
  */
 export async function isHostInternetUnavailable(
   connectionMode: ConnectionMode,
@@ -104,9 +104,12 @@ export async function isHostInternetUnavailable(
   if (addresses.length === 0) {
     return true;
   }
-  // A direct probe would be blocked by our own policy and suppress failover.
-  if (directBlocked || platform !== 'win32') {
-    return false;
+  if (platform !== 'win32') return false;
+  if (directBlocked) {
+    // WSL can keep an IPv4 address after the last uplink disappears. A direct
+    // probe would hit our own block, so require a route on a current address.
+    const uplink = await tunRouteService.getUplinkAddress();
+    return !uplink || !addresses.includes(uplink);
   }
   return !(await probeInternetFromLocalAddresses(addresses));
 }
