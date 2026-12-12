@@ -179,6 +179,7 @@ export interface XrayConfigPipelineOptions {
   tunIpv6?: boolean;
   /** Linux: TUN routes as two `/1` halves (see `createTunInbound`). */
   tunSplitDefaultRoute?: boolean;
+  autoSystemDnsToGateway?: boolean;
   performanceSettings?: PerformanceSettings;
   ports?: RuntimePorts;
 }

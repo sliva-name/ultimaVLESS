@@ -7,6 +7,7 @@ import { unbracketIpv6 } from '@/shared/networkAddresses';
 import { logger } from './LoggerService';
 import { configService } from './ConfigService';
 import { isElevatedOnWindows } from './PrivilegeService';
+import { hasLinuxUplink } from './tunRoute/linuxUplink';
 import {
   DefaultRouteInfo,
   DNS_TIMEOUT,
@@ -143,6 +144,10 @@ export class TunRouteService {
       logger.warn('TunRouteService', 'Uplink route check failed', error);
       return null;
     }
+  }
+
+  public async hasLinuxUplink(): Promise<boolean> {
+    return this.platform === 'linux' && hasLinuxUplink();
   }
 
   /**

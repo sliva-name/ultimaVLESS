@@ -13,7 +13,7 @@ export function createPlatformTunAdapter(
     getUnsupportedReason: () => {
       if (platform === 'win32' || platform === 'linux') return null;
       if (platform === 'darwin') {
-        return 'TUN mode is currently supported only on Windows and Linux by the bundled Xray core.';
+        return 'This version of UltimaVLESS supports only proxy mode on macOS. TUN and Kill Switch are unavailable.';
       }
       return 'TUN mode is not supported on this operating system.';
     },

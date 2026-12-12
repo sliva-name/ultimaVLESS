@@ -14,7 +14,7 @@ import {
 import { XrayLogCursor } from './connectionMonitor/xrayLogCursor';
 import { CONNECTION_MONITOR_TIMING } from './connectionMonitor/timing';
 import { HealthCheckGate } from '@/main/runtime/healthCheckGate';
-import { windowsKillSwitch } from './WindowsKillSwitch';
+import { desktopKillSwitch } from './killSwitch';
 
 export interface ConnectionStatus {
   probeArmed: boolean;
@@ -489,7 +489,7 @@ export class ConnectionMonitorService extends EventEmitter {
     return runConnectionHealthProbe({
       getXrayHealthStatus: () => xrayService.getHealthStatus(),
       connectionMode: configService.getConnectionMode(),
-      directBlocked: !!windowsKillSwitch?.status,
+      directBlocked: !!desktopKillSwitch?.status,
       ports: xrayService.getActivePorts(),
       tunnelProbe: {
         timeoutMs: CONNECTION_MONITOR_TIMING.healthTunnelProbeTimeoutMs,

@@ -49,10 +49,8 @@ import {
   type ConnectionPolicy,
 } from './ConnectionPolicy';
 import { SessionPolicyState } from './SessionPolicyState';
-import {
-  windowsKillSwitch,
-  type WindowsKillSwitch,
-} from '@/main/services/WindowsKillSwitch';
+import { desktopKillSwitch } from '@/main/services/killSwitch';
+import type { DesktopKillSwitch } from '@/main/services/DesktopKillSwitch';
 import { resolveChainVia } from '@/main/services/serverChain';
 import type { ServerRepository } from '@/main/domain/server/ServerRepository';
 import { getServerRepository } from '@/main/infrastructure/persistence/ElectronServerRepository';
@@ -92,7 +90,7 @@ interface ConnectionManagerDeps {
   policy?: ConnectionPolicy;
   isHostOffline?: (mode: ConnectionMode) => boolean | Promise<boolean>;
   guard?: Pick<
-    WindowsKillSwitch,
+    DesktopKillSwitch,
     'status' | 'lock' | 'unlock' | 'authorize' | 'resolve' | 'recover'
   >;
 }
@@ -162,7 +160,7 @@ export class ConnectionManager extends EventEmitter {
       routeService: tunRouteService,
       coreService: xrayService,
       recoveryGate: startupRecovery,
-      guard: windowsKillSwitch,
+      guard: desktopKillSwitch,
     },
   ) {
     super();

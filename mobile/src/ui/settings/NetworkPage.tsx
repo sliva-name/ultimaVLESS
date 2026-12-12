@@ -14,6 +14,7 @@ import {
 import { localizeError } from '@/shared/localizeError';
 import type { useNetworkSettings } from '@/renderer/hooks/useNetworkSettings';
 import { REMOTE_DNS_TRANSPORT_LABEL_KEYS } from '@/renderer/settingsModel';
+import { KillSwitchPanel } from './KillSwitchPanel';
 import {
   ChoiceCards,
   type ChoiceOption,
@@ -141,6 +142,10 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           <ErrorText>{localizeError(net.modeError, i18n.language)}</ErrorText>
         )}
       </Panel>
+
+      <KillSwitchPanel
+        connected={locked && !busy && net.connectionMode === 'tun'}
+      />
 
       <Panel
         title={t('settings.network.pingMethod')}

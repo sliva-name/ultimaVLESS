@@ -82,8 +82,20 @@ function renderNetworkPage(
   overrides: Partial<PerformanceSettings> = {},
   isConnected = false,
   page: 'network' | 'dns' | 'core' = 'network',
+  platform: 'win32' | 'linux' | 'darwin' = 'win32',
 ) {
   const electronApi = createElectronApiMock();
+  if (platform !== 'win32') {
+    electronApi.getTunCapabilityStatus.mockResolvedValue({
+      platform,
+      supported: platform === 'linux',
+      hasPrivileges: true,
+      privilegeHint: null,
+      unsupportedReason: null,
+      routeMode: null,
+      degradedReason: null,
+    });
+  }
   electronApi.getPerformanceSettings.mockResolvedValue({
     ...DEFAULT_PERFORMANCE_SETTINGS,
     tunOutboundInterface,
@@ -180,7 +192,26 @@ describe('TUN adapter picker', () => {
   });
 });
 
-describe('Windows Kill Switch', () => {
+describe('Desktop Kill Switch', () => {
+  it('offers opt-in protection without Windows adapter settings on Linux', async () => {
+    const api = renderNetworkPage('', {}, false, 'network', 'linux');
+    expect(await screen.findByText(/nftables/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('switch', { name: 'Блокировать утечки DNS' }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Kill Switch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() =>
+      expect(api.setPerformanceSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ tunKillSwitch: true }),
+      ),
+    );
+  });
+  it('explains why macOS has no toggle', async () => {
+    renderNetworkPage('', {}, false, 'network', 'darwin');
+    expect(await screen.findByText(/macOS.*Kill Switch/)).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Kill Switch' })).toBeNull();
+  });
   it('opts in explicitly and covers DNS without changing the saved DNS preference', async () => {
     const api = renderNetworkPage();
     const toggle = await screen.findByRole('switch', { name: 'Kill Switch' });

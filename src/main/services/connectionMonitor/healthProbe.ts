@@ -100,6 +100,9 @@ export async function isHostInternetUnavailable(
   if (connectionMode !== 'tun') {
     return !(await probeDirectInternetConnectivity());
   }
+  if (platform === 'linux' && directBlocked) {
+    return !(await tunRouteService.hasLinuxUplink());
+  }
   const addresses = listHostIpv4Addresses();
   if (addresses.length === 0) {
     return true;

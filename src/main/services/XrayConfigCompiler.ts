@@ -16,11 +16,12 @@ export interface XrayRuntimeContext {
   blockDnsLeaks?: boolean;
   tunIpv6?: boolean;
   tunSplitDefaultRoute?: boolean;
+  autoSystemDnsToGateway?: boolean;
   performanceSettings?: PerformanceSettings;
   ports?: RuntimePorts;
   /** The server `profile` is reached through (a proxy chain), if any. */
   via?: VlessConfig;
-  /** The strict WFP policy permits only the VPN endpoint on the uplink. */
+  /** The strict firewall policy permits only the VPN endpoint on the uplink. */
   killSwitch?: boolean;
 }
 
@@ -68,6 +69,7 @@ export class XrayConfigCompiler {
         blockDnsLeaks: runtime.blockDnsLeaks,
         tunIpv6: runtime.tunIpv6,
         tunSplitDefaultRoute: runtime.tunSplitDefaultRoute,
+        autoSystemDnsToGateway: runtime.autoSystemDnsToGateway,
         performanceSettings: runtime.performanceSettings,
         ports: runtime.ports,
       },

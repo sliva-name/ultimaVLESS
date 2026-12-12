@@ -13,7 +13,7 @@ import { throwIfAborted } from './abort';
 import type { ConnectionSpec } from './ConnectionSpec';
 import type { NetworkModeRuntime } from './NetworkModeRuntime';
 import type { RuntimeValidator } from './RuntimeValidator';
-import type { WindowsKillSwitch } from '@/main/services/WindowsKillSwitch';
+import type { DesktopKillSwitch } from '@/main/services/DesktopKillSwitch';
 
 export interface RuntimeStatus {
   xrayRunning: boolean;
@@ -55,7 +55,7 @@ export function createConnectionRuntime(deps: {
   proxy: NetworkModeRuntime;
   tun: NetworkModeRuntime;
   validator?: RuntimeValidator;
-  guard?: Pick<WindowsKillSwitch, 'lock' | 'status'>;
+  guard?: Pick<DesktopKillSwitch, 'lock' | 'status'>;
 }): ConnectionRuntime {
   let activeMode: ConnectionMode | null = null;
   let activePorts: RuntimePorts = { ...PRIMARY_RUNTIME_PORTS };

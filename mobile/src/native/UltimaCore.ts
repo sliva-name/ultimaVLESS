@@ -8,6 +8,12 @@ import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 export type CoreMode = 'tun' | 'proxy';
 
+/** Missing values mean the OS could not report the active VPN policy. */
+export interface VpnProtection {
+  alwaysOn?: boolean;
+  lockdown?: boolean;
+}
+
 export interface VpnOptions {
   mtu: number;
   ipv4Address: string;
@@ -124,6 +130,8 @@ export interface UltimaCorePlugin {
 
   /** Asks for VPN consent when the system has not granted it yet. */
   prepareVpn(): Promise<{ granted: boolean }>;
+  getVpnProtection(): Promise<VpnProtection>;
+  openVpnSettings(): Promise<void>;
   requestNotificationPermission(): Promise<{ granted: boolean }>;
   startCore(options: CoreStartOptions): Promise<CoreStatus>;
   /** Stops the core; the tunnel itself closes after a short grace period. */

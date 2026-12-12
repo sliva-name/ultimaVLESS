@@ -127,13 +127,23 @@ Transports: RAW (TCP), XHTTP, WebSocket, gRPC, HTTPUpgrade, mKCP. REALITY and Vi
 - **Linux** — needs a PolicyKit agent (`pkexec`) so the client can ask for rights, or running as root.
 - **macOS** — TUN is not available, use Proxy.
 
-### Kill Switch on Windows
+### Kill Switch
 
-Disconnect, open **Settings → Mode and network → Kill Switch**, enable it and save. Approve UAC on your next TUN connection. Look for the protection indicator in the window.
+**Windows and Linux**
+
+Disconnect, open **Settings → Mode and network → Kill Switch**, enable it and save. Approve elevation on your next TUN connection. Look for the protection indicator in the window.
 
 This option is off by default. It blocks direct connections across the computer, including LAN access, and suspends split routing. VPN hostnames require a configured resolver that supports DNS over HTTPS. You can also use a server IP and keep the hostname in SNI.
 
-The block survives server switches, failures, cancellation and app exit. Select **Disconnect** while connected or **Allow direct access** after a failure. If the app is unavailable, restart Windows. After reboot, protection starts at the next TUN connection. See [policy and verification](docs/windows-kill-switch.md).
+The block survives server switches, failures, cancellation and app exit. Select **Disconnect** while connected or **Allow direct access** after a failure. If the app is unavailable, restart the computer. After reboot, protection starts at the next TUN connection.
+
+[Windows](docs/windows-kill-switch.md) uses WFP. [Linux](docs/linux-kill-switch.md) requires nftables, iproute2 and Python 3. PolicyKit may ask separately for firewall and Xray permissions. Enable protection only with local access to the machine because it can interrupt SSH. The Linux policy covers local output. Forwarded VM and container traffic is outside its scope.
+
+**Android**
+
+Connect in VPN mode. Under **Kill Switch**, open Android VPN settings, select UltimaVLESS and enable both **Always-on VPN** and **Block connections without VPN**. The second setting blocks direct connections from apps during an outage. Disable it in Android to restore normal access. The client can read both settings during an active VPN session on Android 10 or later. Excluded applications may lose connectivity. Direct routing rules inside Xray still apply.
+
+**macOS** currently supports proxy mode only. [System VPN protection on macOS](docs/macos-vpn.md) is pending.
 
 ## Where things are
 

@@ -128,6 +128,30 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
         />
       </Panel>
 
+      {(windowsTun ||
+        (tunCapability?.platform === 'linux' && tunCapability.supported)) && (
+        <Panel locked={locked} foot={<Foot>{t('pages.nextConnection')}</Foot>}>
+          <RowGroup>
+            <Row
+              label={t('settings.network.tunKillSwitch')}
+              hint={t(
+                windowsTun
+                  ? 'settings.network.tunKillSwitchHint'
+                  : 'settings.network.linuxKillSwitchHint',
+              )}
+              trailing={
+                <Toggle
+                  checked={perfSettings.tunKillSwitch}
+                  disabled={!!snapshot.session.killSwitch}
+                  onChange={(v) => updatePerfField('tunKillSwitch', v)}
+                  ariaLabel={t('settings.network.tunKillSwitch')}
+                />
+              }
+            />
+          </RowGroup>
+        </Panel>
+      )}
+
       {windowsTun && (
         <Panel
           title={t('pages.network.tunWindows')}
@@ -173,18 +197,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
             </Notice>
           )}
           <RowGroup>
-            <Row
-              label={t('settings.network.tunKillSwitch')}
-              hint={t('settings.network.tunKillSwitchHint')}
-              trailing={
-                <Toggle
-                  checked={perfSettings.tunKillSwitch}
-                  disabled={!!snapshot.session.killSwitch}
-                  onChange={(v) => updatePerfField('tunKillSwitch', v)}
-                  ariaLabel={t('settings.network.tunKillSwitch')}
-                />
-              }
-            />
             <Row
               label={t('settings.network.tunBlockDnsLeaks')}
               hint={t('settings.network.tunBlockDnsLeaksHint')}

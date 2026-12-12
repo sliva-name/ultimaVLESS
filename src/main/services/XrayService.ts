@@ -40,7 +40,7 @@ export interface XrayUnexpectedExitEvent {
 }
 
 export interface XrayStartOptions {
-  /** The exact first hop authorized by WFP. Null means no chain. */
+  /** The exact first hop authorized by the firewall. Null means no chain. */
   guardedVia?: VlessConfig | null;
   /** TUN: adapter alias Xray binds its sockets to (`autoOutboundsInterface`). */
   outboundInterface?: string;
@@ -204,6 +204,13 @@ export class XrayService extends EventEmitter {
         ports,
         performanceSettings: configService.getPerformanceSettings(),
         killSwitch: options.guardedVia !== undefined,
+        // A LAN DNS server is outside the tunnel and would be blocked.
+        // Let Xray set a per-link resolver on hosts using systemd-resolved.
+        autoSystemDnsToGateway:
+          process.platform === 'linux' &&
+          options.guardedVia !== undefined &&
+          fs.existsSync('/run/systemd/resolve/io.systemd.Resolve') &&
+          fs.existsSync('/usr/bin/resolvectl'),
         via:
           options.guardedVia === undefined
             ? resolveChainVia(config)
