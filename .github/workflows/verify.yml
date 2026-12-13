@@ -25,6 +25,12 @@ jobs:
           go-version-file: native/macos/core/go.mod
           cache-dependency-path: native/macos/core/go.sum
       - run: bash scripts/build-macos-vpn.sh arm64 x64
+      - run: npm install --no-audit --no-fund
+      - run: npm run build:renderer
+      - name: Check the unsigned app bundle without activating the extension
+        run: node scripts/package-macos-vpn.mjs --smoke
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   windows-kill-switch:
     name: Windows Kill Switch offline tests

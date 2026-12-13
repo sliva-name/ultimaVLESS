@@ -28,6 +28,7 @@
     "package:nsis": "npm run build:electron && electron-builder --win nsis --x64",
     "package:all": "npm run build:electron && electron-builder --win nsis portable --x64",
     "package:mac": "npm run build:electron && electron-builder --mac --x64 --arm64",
+    "package:mac:vpn": "npm run build:electron && node scripts/package-macos-vpn.mjs",
     "package:linux": "npm run build:electron && electron-builder --linux --x64",
     "build": "npm run package:win",
     "build:portable": "npm run package:portable",
