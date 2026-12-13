@@ -31,10 +31,16 @@ import (
 
 // The provider serializes all mutations. Probes may finish asynchronously.
 var (
-	mu       sync.Mutex
-	instance *core.Instance
-	allowed  atomic.Pointer[netip.AddrPort]
-	denied   = errors.New("outside the VPN endpoint")
+	mu sync.Mutex
+	// A generation owns both active health probes and parked DNS lookups.
+	generation               uint64
+	lifetime, cancelLifetime = context.WithCancel(context.Background())
+	inFlight                 sync.WaitGroup
+	dialMu                   sync.RWMutex
+	reserved, placeholder    = -1, -1
+	instance                 *core.Instance
+	allowed                  atomic.Pointer[netip.AddrPort]
+	denied                   = errors.New("outside the VPN endpoint")
 )
 
 func filter(network, address string, _ syscall.RawConn) error {
@@ -56,10 +62,49 @@ func init() {
 	}
 }
 
+// Xray reads its inherited descriptor number from the environment, then
+// duplicates it. Reserve that number once before starting NetworkExtension.
+// Between starts it points to /dev/null, never to the previous transport.
+func prepare(assets string) error {
+	if reserved >= 0 {
+		return nil
+	}
+	fd, err := syscall.Open(os.DevNull, syscall.O_RDONLY, 0)
+	if err != nil {
+		return err
+	}
+	slot, err := syscall.Dup(fd)
+	if err != nil {
+		syscall.Close(fd)
+		return err
+	}
+	if err = os.Setenv(platform.AssetLocation, assets); err == nil {
+		err = os.Setenv(platform.TunFdKey, strconv.Itoa(slot))
+	}
+	if err != nil {
+		syscall.Close(slot)
+		syscall.Close(fd)
+		return err
+	}
+	placeholder, reserved = fd, slot
+	return nil
+}
+
+func rotateLifetime() {
+	cancelLifetime()
+	inFlight.Wait()
+	// net/http may still be unwinding a dial after Do returned.
+	dialMu.Lock()
+	dialMu.Unlock()
+	generation++
+	lifetime, cancelLifetime = context.WithCancel(context.Background())
+}
+
 func stop() {
 	mu.Lock()
 	defer mu.Unlock()
 	allowed.Store(&netip.AddrPort{})
+	rotateLifetime()
 	if instance != nil {
 		instance.Close()
 		instance = nil
@@ -75,13 +120,17 @@ func start(fd int, assets string, config []byte, endpoint string, strict bool) e
 	if err := validate(config, strict); err != nil {
 		return err
 	}
-	if err := os.Setenv(platform.AssetLocation, assets); err != nil {
+	if err := validatePeers(config, endpoint, strict); err != nil {
 		return err
 	}
-	if err := os.Setenv(platform.TunFdKey, strconv.Itoa(fd)); err != nil {
+	if err := prepare(assets); err != nil {
 		return err
 	}
-	defer os.Unsetenv(platform.TunFdKey)
+	rotateLifetime()
+	if err := syscall.Dup2(fd, reserved); err != nil {
+		return err
+	}
+	defer syscall.Dup2(placeholder, reserved)
 	cfg, err := core.LoadConfig("json", bytes.NewReader(config))
 	if err != nil {
 		return err
@@ -121,6 +170,20 @@ func validate(config []byte, strict bool) error {
 		case "inbounds", "outbounds", "dns", "routing", "fakedns", "stats", "policy":
 		default:
 			return denied
+		}
+	}
+	var routing struct {
+		Script json.RawMessage
+		Rules  []struct{ Webhook json.RawMessage }
+	}
+	if raw := root["routing"]; raw != nil {
+		if json.Unmarshal(raw, &routing) != nil || routing.Script != nil {
+			return denied
+		}
+		for _, rule := range routing.Rules {
+			if rule.Webhook != nil {
+				return denied
+			}
 		}
 	}
 	var input []struct {
@@ -164,6 +227,37 @@ func validate(config []byte, strict bool) error {
 	return nil
 }
 
+// The WireGuard bind uses one socket for all peers. Its controller only
+// authorizes the socket's first destination.
+func validatePeers(config []byte, endpoint string, strict bool) error {
+	if !strict {
+		return nil
+	}
+	var root struct {
+		Outbounds []struct {
+			Protocol, Tag string
+			Settings      struct{ Peers []struct{ Endpoint string } }
+		}
+	}
+	if json.Unmarshal(config, &root) != nil {
+		return denied
+	}
+	for _, out := range root.Outbounds {
+		if out.Protocol != "wireguard" {
+			continue
+		}
+		if out.Tag != "proxy" || len(out.Settings.Peers) != 1 {
+			return denied
+		}
+		addr, err := netip.ParseAddrPort(out.Settings.Peers[0].Endpoint)
+		want, parseErr := netip.ParseAddrPort(endpoint)
+		if err != nil || parseErr != nil || addr != want {
+			return denied
+		}
+	}
+	return nil
+}
+
 func counter(direction string) int64 {
 	mu.Lock()
 	defer mu.Unlock()
@@ -183,29 +277,43 @@ func counter(direction string) int64 {
 
 func noRedirect(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
 
-func probe(timeout time.Duration) bool {
+func currentGeneration() uint64 {
 	mu.Lock()
-	engine := instance
-	mu.Unlock()
-	if engine == nil {
+	defer mu.Unlock()
+	return generation
+}
+
+func probe(id uint64, timeout time.Duration) bool {
+	mu.Lock()
+	if instance == nil || generation != id {
+		mu.Unlock()
 		return false
 	}
+	engine, ctx := instance, lifetime
+	inFlight.Add(1)
+	mu.Unlock()
+	defer inFlight.Done()
 	// Reserve part of the deadline for a second HTTPS origin. A blocked or
 	// unavailable check service alone must not trigger server switching.
 	deadline := time.Now().Add(timeout)
-	if checkHTTPS(engine, "https://connectivitycheck.gstatic.com/generate_204", 204, timeout/2) {
+	if checkHTTPS(ctx, engine, "https://connectivitycheck.gstatic.com/generate_204", 204, timeout/2) {
 		return true
 	}
-	return checkHTTPS(engine, "https://www.apple.com/library/test/success.html", 200, time.Until(deadline))
+	return checkHTTPS(ctx, engine, "https://www.apple.com/library/test/success.html", 200, time.Until(deadline))
 }
 
-func checkHTTPS(engine *core.Instance, url string, expected int, timeout time.Duration) bool {
-	if timeout <= 0 {
+func checkHTTPS(parent context.Context, engine *core.Instance, url string, expected int, timeout time.Duration) bool {
+	if timeout <= 0 || parent.Err() != nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
+		dialMu.RLock()
+		defer dialMu.RUnlock()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		dest, err := xnet.ParseDestination("tcp:" + address)
 		if err != nil {
 			return nil, err
@@ -228,7 +336,16 @@ func checkHTTPS(engine *core.Instance, url string, expected int, timeout time.Du
 
 // Bootstrap is performed by the provider while the packet flow is parked.
 // Numeric HTTPS endpoints avoid a recursive lookup through the empty tunnel.
-func resolve(host, resolver string) string {
+func resolve(id uint64, host, resolver string) string {
+	mu.Lock()
+	if generation != id || instance != nil {
+		mu.Unlock()
+		return ""
+	}
+	ctx := lifetime
+	inFlight.Add(1)
+	mu.Unlock()
+	defer inFlight.Done()
 	ip, err := netip.ParseAddr(resolver)
 	if err != nil || ip.Zone() != "" || len(host) > 253 {
 		return ""
@@ -243,7 +360,7 @@ func resolve(host, resolver string) string {
 		if err != nil {
 			return ""
 		}
-		req, err := http.NewRequest("POST", "https://"+net.JoinHostPort(ip.String(), "443")+"/dns-query", bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(ctx, "POST", "https://"+net.JoinHostPort(ip.String(), "443")+"/dns-query", bytes.NewReader(body))
 		if err != nil {
 			return ""
 		}

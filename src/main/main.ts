@@ -133,6 +133,10 @@ async function recoverOrphanedNetworkState(): Promise<void> {
     const { connectionManager } =
       await import('./domain/connection/ConnectionManager');
     await connectionManager.recoverKillSwitch();
+    if (process.platform === 'darwin') {
+      const { macVpn } = await import('./services/macVpn');
+      await macVpn?.recoverOrdinary();
+    }
   } catch (error) {
     logger.error('Main', 'Failed to inspect Kill Switch state', error);
   }

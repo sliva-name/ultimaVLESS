@@ -41,8 +41,10 @@ void resolve(const wchar_t* name, const wchar_t* server) {
     Address ip(server);
     AppId app(executable());
     Engine session(true);
+    check(FwpmTransactionBegin0(session.handle, 0));
     require(installed(session.handle));
-    Rules{session.handle, layers[ip.ipv6 ? 1 : 0]}.application(10, app.id, ip, 443, IPPROTO_TCP);
+    Rules{session.handle, layers[ip.ipv6 ? 1 : 0]}.application(dohSlot, app.id, ip, 443, IPPROTO_TCP);
+    check(FwpmTransactionCommit0(session.handle));
     auto client = http(WinHttpOpen(L"UltimaVLESS", WINHTTP_ACCESS_TYPE_NO_PROXY,
                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     win(WinHttpSetTimeouts(client.get(), 2000, 2500, 2500, 3000));

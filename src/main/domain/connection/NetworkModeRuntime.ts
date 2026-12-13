@@ -69,7 +69,7 @@ export function createTunNetworkRuntime(
         const via = chainVia(spec.server);
         const hop = via ?? spec.server;
         const ip = await guard.resolve(hop.address, perf.remoteDnsServers);
-        const endpoint = bindProxyEndpointToIp(hop, ip);
+        const endpoint = bindProxyEndpointToIp(hop, ip, true);
         const routingPlan =
           platform === 'win32'
             ? await routeService.prepareRoutingPlan(endpoint)

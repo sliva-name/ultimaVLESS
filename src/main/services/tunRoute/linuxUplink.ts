@@ -3,13 +3,29 @@ import os from 'node:os';
 import { runProcessWithOutput } from '../platform/commandRunner';
 import { TUN_INTERFACE_NAME } from './constants';
 
-// Xray installs /1 routes. The host's original default route still identifies
-// the uplink, even with Docker bridges and an active TUN in the address list.
+interface NextHop {
+  dev?: string;
+  flags?: string[];
+}
+interface Route extends NextHop {
+  dst?: string;
+  nexthops?: NextHop[];
+}
+
+function usable({ flags }: NextHop) {
+  return !flags?.includes('linkdown') && !flags?.includes('dead');
+}
+
+// Xray installs /1 routes. Look for an independent default route, including
+// ECMP routes where only the individual next hops carry a device.
 export async function hasLinuxUplink(
   interfaces = os.networkInterfaces(),
   run = runProcessWithOutput,
 ): Promise<boolean> {
-  const ip = fs.existsSync('/usr/sbin/ip') ? '/usr/sbin/ip' : '/usr/bin/ip';
+  const ip =
+    ['/usr/sbin/ip', '/usr/bin/ip', '/sbin/ip', '/bin/ip'].find((path) =>
+      fs.existsSync(path),
+    ) ?? '/usr/bin/ip';
   for (const family of ['IPv4', 'IPv6'] as const) {
     try {
       const { code, stdout } = await run(
@@ -18,24 +34,27 @@ export async function hasLinuxUplink(
         { timeoutMs: 1500 },
       );
       if (code !== 0) continue;
-      const routes: { dev?: string; flags?: string[]; dst?: string }[] =
-        JSON.parse(stdout);
+      const routes: Route[] = JSON.parse(stdout);
       if (
-        routes.some(
-          ({ dev, flags, dst }) =>
-            dst === 'default' &&
-            dev &&
-            dev !== TUN_INTERFACE_NAME &&
-            !flags?.includes('linkdown') &&
-            !flags?.includes('dead') &&
-            interfaces[dev]?.some(
-              (a) =>
-                a.family === family &&
-                !a.internal &&
-                !a.address.startsWith('169.254.') &&
-                !/^fe[89ab]/i.test(a.address),
-            ),
-        )
+        routes.some((route) => {
+          if (route.dst !== 'default' || !usable(route)) return false;
+          const hops = route.nexthops?.length ? route.nexthops : [route];
+          return hops.some((hop) => {
+            const dev = hop.dev;
+            return (
+              dev &&
+              dev !== TUN_INTERFACE_NAME &&
+              usable(hop) &&
+              interfaces[dev]?.some(
+                (a) =>
+                  a.family === family &&
+                  !a.internal &&
+                  !a.address.startsWith('169.254.') &&
+                  !/^fe[89ab]/i.test(a.address),
+              )
+            );
+          });
+        })
       )
         return true;
     } catch {

@@ -2,6 +2,7 @@
 The only input is the parent's private pipe. EOF never releases the block.
 """
 
+import fcntl
 import http.client
 import ipaddress
 import json
@@ -11,16 +12,43 @@ import secrets
 import signal
 import socket
 import ssl
+import stat
 import struct
 import subprocess
 import sys
 import time
 
 TABLE = "inet ultimavless_ks"
-CHAIN = "guard_v1_" + str(int(os.environ.get("PKEXEC_UID", os.getuid())))
+CHAIN = "guard_v1_" + str(int(os.environ.get("PKEXEC_UID", os.environ.get("SUDO_UID", os.getuid()))))
 TUN_NAME, TUN_ADDR = sys.argv[1:3]
-NFT = "/usr/sbin/nft" if os.path.exists("/usr/sbin/nft") else "/usr/bin/nft"
-IP = "/usr/sbin/ip" if os.path.exists("/usr/sbin/ip") else "/usr/bin/ip"
+
+
+def tool(name):
+    for directory in ("/usr/sbin", "/usr/bin", "/sbin", "/bin"):
+        path = os.path.join(directory, name)
+        if os.access(path, os.X_OK):
+            return path
+    # Report missing utilities through the controller's startup protocol.
+    return "/usr/bin/" + name
+
+
+NFT = tool("nft")
+IP = tool("ip")
+
+
+def dhcp_owners():
+    # Only dedicated system accounts may renew leases alongside root.
+    owners = {0}
+    with open("/etc/passwd", encoding="utf-8", errors="replace") as users:
+        for line in users:
+            fields = line.split(":")
+            if (len(fields) >= 3 and fields[0] in ("systemd-network", "dhcpcd", "_dhcpcd")
+                    and fields[2].isdigit() and 0 < int(fields[2]) < 1000):
+                owners.add(int(fields[2]))
+    return "{ " + ", ".join(map(str, sorted(owners))) + " }" if len(owners) > 1 else "0"
+
+
+DHCP_OWNERS = dhcp_owners()
 
 
 def run(*args, data=None):
@@ -37,8 +65,8 @@ def owned():
         return False
     entries = json.loads(run(NFT, "-j", "list", "table", *TABLE.split()))["nftables"]
     chains = [item["chain"] for item in entries if "chain" in item]
-    if (len(chains) != 1 or chains[0]["name"] != CHAIN
-            or chains[0]["hook"] != "output" or chains[0]["policy"] != "drop"):
+    if (len(chains) != 1 or chains[0].get("name") != CHAIN
+            or chains[0].get("hook") != "output" or chains[0].get("policy") != "drop"):
         raise ValueError("foreign table")
     return True
 
@@ -53,8 +81,8 @@ def replace(extra="", *, initial=False):
     run(NFT, "-f", "-", data=delete + f"""create table {TABLE}
 add chain {TABLE} {CHAIN} {{ type filter hook output priority 100; policy drop; }}
 add rule {TABLE} {CHAIN} meta oifname "lo" accept
-add rule {TABLE} {CHAIN} meta skuid 0 meta nfproto ipv4 udp sport 68 udp dport 67 accept
-add rule {TABLE} {CHAIN} meta skuid 0 meta nfproto ipv6 udp sport 546 udp dport 547 accept
+add rule {TABLE} {CHAIN} meta skuid {DHCP_OWNERS} meta nfproto ipv4 udp sport 68 udp dport 67 accept
+add rule {TABLE} {CHAIN} meta skuid {DHCP_OWNERS} meta nfproto ipv6 udp sport 546 udp dport 547 accept
 add rule {TABLE} {CHAIN} ip6 hoplimit 255 icmpv6 type {{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }} accept
 """ + "".join(f"add rule {TABLE} {CHAIN} {rule} accept\n" for rule in extra.splitlines()))
 
@@ -88,14 +116,18 @@ def address_of(value):
 
 
 def skip_name(packet, offset):
-    while packet[offset]:
+    while offset < len(packet):
         size = packet[offset]
+        if not size:
+            return offset + 1
         if size & 0xC0 == 0xC0:
+            if offset + 1 >= len(packet):
+                raise ValueError("short pointer")
             return offset + 2
         if size > 63:
             raise ValueError("invalid label")
         offset += size + 1
-    return offset + 1
+    raise ValueError("short name")
 
 
 def answer(packet, question, kind):
@@ -116,11 +148,21 @@ def answer(packet, question, kind):
     return ""
 
 
+def routable(address):
+    # Ask the kernel for a route without sending probe traffic.
+    try:
+        routes = json.loads(run(IP, "-j", "route", "get", address))
+    except subprocess.CalledProcessError:
+        return False
+    return any(r.get("dev") and r["dev"] != TUN_NAME
+               and r.get("type", "unicast") == "unicast" for r in routes)
+
+
 def resolve(host, resolver):
     # Only a marked socket to this numeric resolver can leave the host.
     # No system lookup, proxy environment, redirect or plaintext fallback.
     labels = host.rstrip(".").split(".")
-    if len(host) > 253 or not all(re.fullmatch(r"[a-zA-Z0-9-]{1,63}", s) for s in labels):
+    if len(host) > 253 or not all(re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", s) for s in labels):
         raise ValueError("invalid hostname")
     name = b"".join(bytes([len(s)]) + s.encode("ascii") for s in labels) + b"\0"
     mark = secrets.randbelow(0x7ffffffe) + 1
@@ -148,7 +190,7 @@ def resolve(host, resolver):
                         if response.status != 200:
                             raise ValueError("DoH failed")
                         result = answer(response.read(65536), question, kind)
-                        if result:
+                        if result and routable(result):
                             return result
         return ""
     finally:
@@ -187,28 +229,48 @@ def timeout(*_):
 
 def main():
     signal.signal(signal.SIGALRM, timeout)
-    # Exclude another controller during a transaction, including a late
-    # unlock at shutdown. Abstract sockets disappear on process death.
-    with socket.socket(socket.AF_UNIX) as lock:
-        lock.bind("\0ultimavless-kill-switch-v1")
+    # Never unlink the inode while other controllers may be waiting on it.
+    flags = os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW
+    fd = os.open("/run/ultimavless-kill-switch.lock", flags, 0o600)
+    with os.fdopen(fd, "r+b") as lock:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+            raise PermissionError("unsafe controller lock")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         # A failed preflight has not touched the firewall.
+        for utility in (NFT, IP):
+            if not os.access(utility, os.X_OK):
+                raise FileNotFoundError(utility)
         owned()
         print("ready", flush=True)
-        for line in sys.stdin:
-            try:
-                reply = command(*json.loads(line))
-            except Exception:
-                reply = "error"
-            print(reply, flush=True)
-        # Normal exit or parent crash. Remove the endpoint and TUN permits
-        # while we still hold the controller lock. Never re-create a table.
+        def terminate(*_):
+            raise SystemExit(0)
+
+        signal.signal(signal.SIGTERM, terminate)
         try:
+            for line in sys.stdin:
+                try:
+                    reply = command(*json.loads(line))
+                except Exception as error:
+                    reply = diagnostic(error)
+                print(reply, flush=True)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            # Never re-create a removed table or release the block on EOF.
             if owned():
                 replace()
-        except (ValueError, subprocess.SubprocessError, OSError):
-            # Keep the last committed policy if the system firewall changed.
-            pass
+
+
+def diagnostic(error):
+    # No hostnames, firewall input or subprocess output cross this boundary.
+    code = getattr(error, "errno", None) or getattr(error, "returncode", 0)
+    return f"error:{type(error).__name__}:{code}"
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        print(diagnostic(error), flush=True)
+        sys.exit(1)

@@ -18,16 +18,20 @@ export function KillSwitchPanel({ connected }: { connected: boolean }) {
       if (current === generation) setPolicy(result);
     }
     function refresh() {
-      setPolicy({});
+      // Keep the last reading displayed while a visible, connected VPN
+      // refreshes. An unavailable response still clears stale state.
+      if (!connected || document.hidden) setPolicy({});
       void readPolicy();
     }
     void readPolicy();
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
+    document.addEventListener('ultimaVpnResume', refresh);
     return () => {
       generation++;
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
+      document.removeEventListener('ultimaVpnResume', refresh);
     };
   }, [connected]);
 

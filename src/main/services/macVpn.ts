@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { app } from 'electron';
@@ -98,6 +99,8 @@ export class MacVpnSession {
       this.command,
       async () => true,
       'macOS',
+      undefined,
+      (signal) => this.ensure(true, signal),
     );
   }
 
@@ -114,13 +117,36 @@ export class MacVpnSession {
     op: string,
     strict: boolean,
     args: Record<string, unknown> = {},
+    signal?: AbortSignal,
   ) {
+    const revision = this.revision;
     const task = this.queue.then(async () => {
-      const result = await this.request({ op, strict, ...args });
-      if (result.state !== 'off' && result.strict !== strict)
-        throw new Error('VPN policy mismatch');
-      return result;
+      signal?.throwIfAborted();
+      if (op === 'probe' && revision !== this.revision)
+        throw new Error('Stale probe');
+      const requestId = signal ? randomUUID() : undefined;
+      const abort = () => {
+        void this.request({ op: 'cancel', requestId }).catch(() => undefined);
+      };
+      signal?.addEventListener('abort', abort, { once: true });
+      try {
+        const result = await this.request({
+          op,
+          strict,
+          ...args,
+          ...(requestId ? { requestId } : {}),
+        });
+        signal?.throwIfAborted();
+        if (result.state !== 'off' && result.strict !== strict)
+          throw new Error('VPN policy mismatch');
+        return result;
+      } finally {
+        signal?.removeEventListener('abort', abort);
+      }
     });
+    // Start probes after earlier writes, but never block later control
+    // messages on HTTPS. Both ends discard replies from old generations.
+    if (op === 'probe') return task;
     this.queue = task.then(
       () => undefined,
       () => undefined,
@@ -134,18 +160,9 @@ export class MacVpnSession {
     this.watchdog = setInterval(() => {
       if (this.probing) return;
       this.probing = true;
-      const revision = this.revision;
-      void this.check()
-        .then((ok) => {
-          if (revision !== this.revision || ok) return;
-          this.unwatch();
-          this.endpoint = '';
-          this.guard.invalidate();
-          this.onLoss?.();
-        })
-        .finally(() => {
-          this.probing = false;
-        });
+      void this.check().finally(() => {
+        this.probing = false;
+      });
     }, 2500);
     this.watchdog.unref();
   }
@@ -156,10 +173,29 @@ export class MacVpnSession {
     this.watchdog = undefined;
   }
 
-  private async ensure(strict: boolean) {
+  async recoverOrdinary() {
+    if (!this.guard.status && !this.running) await this.send('cleanup', false);
+  }
+
+  private lost() {
+    this.unwatch();
+    this.running = false;
+    this.endpoint = '';
+    this.guard.invalidate();
+    this.onLoss?.();
+  }
+
+  private async ensure(strict: boolean, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (strict && this.running && !this.strict) await this.release(false);
     this.unwatch();
     this.endpoint = '';
-    const reply = await this.send('ensure', strict, { mtu: this.mtu() });
+    const reply = await this.send(
+      'ensure',
+      strict,
+      { mtu: this.mtu() },
+      signal,
+    );
     if (reply.state !== 'parked')
       throw new Error('macOS failed to retain the VPN routes');
     this.strict = strict;
@@ -169,8 +205,13 @@ export class MacVpnSession {
 
   private async release(strict: boolean) {
     this.unwatch();
-    const result = await this.send('release', strict);
-    if (result.state !== 'off') throw new Error('macOS did not stop the VPN');
+    try {
+      const result = await this.send('release', strict);
+      if (result.state !== 'off') throw new Error('macOS did not stop the VPN');
+    } catch (error) {
+      this.lost();
+      throw error;
+    }
     this.endpoint = '';
     this.strict = this.running = false;
   }
@@ -227,7 +268,8 @@ export class MacVpnSession {
     return 'ok';
   };
 
-  async start(source: XrayConfig, strict: boolean) {
+  async start(source: XrayConfig, strict: boolean, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     const config = packetConfig(source, strict);
     if (
       strict &&
@@ -238,11 +280,16 @@ export class MacVpnSession {
       throw new Error('Kill Switch: release protection first');
     this.revision++;
     try {
-      if (!strict) await this.ensure(false);
-      const reply = await this.send('replace', strict, {
-        config,
-        endpoint: this.endpoint,
-      });
+      if (!strict) await this.ensure(false, signal);
+      const reply = await this.send(
+        'replace',
+        strict,
+        {
+          config,
+          endpoint: this.endpoint,
+        },
+        signal,
+      );
       if (reply.state !== 'running')
         throw new Error('VPN transport unavailable');
       this.running = true;
@@ -264,8 +311,7 @@ export class MacVpnSession {
       this.endpoint = '';
       this.watch();
     } catch (error) {
-      this.guard.invalidate();
-      this.onLoss?.();
+      this.lost();
       throw error;
     }
   }
@@ -277,17 +323,29 @@ export class MacVpnSession {
 
   async check(): Promise<boolean> {
     const revision = this.revision;
+    let stopped = false;
     try {
       const reply = await this.send('status', this.strict);
       if (revision !== this.revision) return false;
-      if (reply.state === 'off') {
-        this.running = false;
-        return false;
-      }
-      return reply.state === (this.running ? 'running' : 'parked');
+      if (reply.state === (this.running ? 'running' : 'parked')) return true;
+      stopped =
+        reply.state === 'off' || (this.strict && reply.state === 'parked');
     } catch {
-      return false;
+      // A lost provider is a local failure, including when a health probe
+      // notices it before the watchdog. Never attribute it to the server.
     }
+    if (revision === this.revision) {
+      // A timeout can leave the old transport alive. Queue cleanup before
+      // notifying listeners, so a reconnect cannot overtake it. A strict
+      // provider must retain its routes even when its status is unknown.
+      if (!stopped) {
+        void this.send(this.strict ? 'park' : 'cleanup', this.strict).catch(
+          () => undefined,
+        );
+      }
+      this.lost();
+    }
+    return false;
   }
 
   async probe(options: CoreTrafficProbeOptions) {
@@ -302,7 +360,7 @@ export class MacVpnSession {
       if (revision !== this.revision || options.signal?.aborted) return false;
       try {
         const reply = await this.send('probe', this.strict, {
-          timeout: Math.min(15000, options.timeoutMs),
+          timeout: Math.max(100, Math.min(15000, options.timeoutMs)),
         });
         if (reply.state === 'running')
           return revision === this.revision && !options.signal?.aborted;

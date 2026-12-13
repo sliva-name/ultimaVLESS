@@ -194,6 +194,7 @@ export class XrayService extends EventEmitter {
     });
 
     let xrayConfig;
+    let startingProvider = false;
     try {
       const via =
         options.guardedVia === undefined
@@ -228,9 +229,14 @@ export class XrayService extends EventEmitter {
         via,
       });
       if (process.platform === 'darwin' && connectionMode === 'tun') {
+        startingProvider = true;
         if (!macVpn || slot !== 'active')
           throw new Error('macOS Network Extension unavailable');
-        await macVpn.start(xrayConfig, options.guardedVia !== undefined);
+        await macVpn.start(
+          xrayConfig,
+          options.guardedVia !== undefined,
+          options.signal,
+        );
         const now = Date.now();
         this.setHealthStatus({
           state: 'running',
@@ -248,10 +254,11 @@ export class XrayService extends EventEmitter {
       }
     } catch (e) {
       const error = e instanceof Error ? e : new Error(String(e));
-      if (slot === 'active') {
-        this.markFailed(`Config generation failed: ${error.message}`);
-      }
-      logger.error('XrayService', 'Failed to generate Xray config', error);
+      const stage = startingProvider
+        ? 'macOS VPN startup failed'
+        : 'Config generation failed';
+      if (slot === 'active') this.markFailed(`${stage}: ${error.message}`);
+      logger.error('XrayService', stage, error);
       throw error;
     }
 

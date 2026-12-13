@@ -6,6 +6,8 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <iphlpapi.h>
+#include <objbase.h>
+#include <winternl.h>
 #include <initguid.h>
 #include <fwpmu.h>
 #include <shellapi.h>
@@ -22,6 +24,7 @@ namespace {
 constexpr GUID sublayer = {0xd8c11a67, 0x393e, 0x415b, {0xb7,0x95,0x6a,0xe6,0xc0,0x49,0x3c,0x8c}};
 wchar_t label[] = L"UltimaVLESS Kill Switch";
 constexpr unsigned slots = 16;
+constexpr unsigned dohSlot = 10;
 struct Layer {
     GUID key;
     unsigned index;
@@ -103,6 +106,22 @@ Condition address(GUID field, Address& ip) {
     return c;
 }
 
+Condition appCondition(FWP_BYTE_BLOB* id) {
+    require(id != nullptr);
+    Condition c{};
+    c.fieldKey = FWPM_CONDITION_ALE_APP_ID;
+    c.conditionValue.type = FWP_BYTE_BLOB_TYPE;
+    c.conditionValue.byteBlob = id;
+    return c;
+}
+
+std::wstring dhcpHost() {
+    wchar_t system[MAX_PATH];
+    const UINT n = GetSystemDirectoryW(system, ARRAYSIZE(system));
+    require(n && n < ARRAYSIZE(system));
+    return (std::filesystem::path(system) / L"svchost.exe").wstring();
+}
+
 struct Rules {
     HANDLE engine;
     Layer layer;
@@ -127,26 +146,39 @@ struct Rules {
     }
     void application(unsigned slot, FWP_BYTE_BLOB* id, Address& ip, UINT16 port, UINT8 proto) {
         require(id && ip.ipv6 == layer.ipv6 && port && !layer.inbound);
-        Condition app{};
-        app.fieldKey = FWPM_CONDITION_ALE_APP_ID;
-        app.conditionValue.type = FWP_BYTE_BLOB_TYPE;
-        app.conditionValue.byteBlob = id;
-        add(slot, {app, address(FWPM_CONDITION_IP_REMOTE_ADDRESS, ip), protocol(proto), remotePort(port)});
+        add(slot, {appCondition(id), address(FWPM_CONDITION_IP_REMOTE_ADDRESS, ip), protocol(proto), remotePort(port)});
     }
-    void base() {
+    void neighbor(unsigned slot, UINT16 type, const wchar_t* network, UINT8 prefix) {
+        FWP_V6_ADDR_AND_MASK range{};
+        require(InetPtonW(AF_INET6, network, range.addr) == 1);
+        range.prefixLength = prefix;
+        Condition remote{};
+        remote.fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS;
+        remote.conditionValue.type = FWP_V6_ADDR_MASK;
+        remote.conditionValue.v6AddrMask = &range;
+        add(slot, {protocol(IPPROTO_ICMPV6),
+            number(FWPM_CONDITION_ICMP_TYPE, FWP_UINT16, type),
+            number(FWPM_CONDITION_ICMP_CODE, FWP_UINT16, 0), remote});
+    }
+    void base(FWP_BYTE_BLOB* dhcp) {
         add(0, {});
         auto loopback = number(FWPM_CONDITION_FLAGS, FWP_UINT32, FWP_CONDITION_FLAG_IS_LOOPBACK);
         loopback.matchType = FWP_MATCH_FLAGS_ALL_SET;
         add(1, {loopback});
-        // Only DHCP client traffic and IPv6 link maintenance.
-        add(2, {protocol(IPPROTO_UDP), localPort(layer.ipv6 ? 546 : 68), remotePort(layer.ipv6 ? 547 : 67)});
-        if (layer.ipv6) {
-            for (UINT16 type = 133; type <= 136; ++type) {
-                add(3 + type - 133, {protocol(IPPROTO_ICMPV6),
-                    number(FWPM_CONDITION_ICMP_TYPE, FWP_UINT16, type),
-                    number(FWPM_CONDITION_ICMP_CODE, FWP_UINT16, 0)});
-            }
+        // DHCP renewals may be unicast to a server outside the local subnet.
+        add(2, {appCondition(dhcp), protocol(IPPROTO_UDP),
+                localPort(layer.ipv6 ? 546 : 68), remotePort(layer.ipv6 ? 547 : 67)});
+        if (!layer.ipv6) return;
+        if (layer.inbound) {
+            neighbor(4, 134, L"fe80::", 10); // Router advertisements
+            neighbor(15, 135, L"::", 128); // Duplicate address detection
+        } else {
+            neighbor(3, 133, L"ff02::2", 128); // All routers
+            neighbor(11, 135, L"ff02::1:ff00:0", 104);
+            neighbor(12, 136, L"ff02::1", 128);
         }
+        neighbor(5, 135, L"fe80::", 10);
+        neighbor(6, 136, L"fe80::", 10);
     }
     void tunnel(UINT64 luid) {
         require(luid != 0);
@@ -161,7 +193,8 @@ struct Rules {
 
 UINT64 tunnelLuid() {
     // Match Xray's adapter, not an arbitrary NIC merely renamed to ultima0.
-    for (int attempt = 0; attempt < 50; ++attempt) {
+    const auto deadline = GetTickCount64() + 20000;
+    do {
         NET_LUID luid{};
         MIB_IF_ROW2 row{};
         if (ConvertInterfaceAliasToLuid(L"ultima0", &luid) == NO_ERROR) {
@@ -178,7 +211,7 @@ UINT64 tunnelLuid() {
             }
         }
         Sleep(60);
-    }
+    } while (GetTickCount64() < deadline);
     throw DWORD(ERROR_NOT_FOUND);
 }
 
@@ -195,6 +228,7 @@ void stage(HANDLE engine, bool release, FWP_BYTE_BLOB* app, Address* ip, UINT16 
     if (installed(engine)) {
         for (auto layer : layers) {
             for (unsigned slot = 0; slot < slots; ++slot) {
+                if (slot == dohSlot) continue; // Owned only by the dynamic DNS session.
                 const auto key = filterKey(layer, slot);
                 const auto result = FwpmFilterDeleteByKey0(engine, &key);
                 if (result != FWP_E_FILTER_NOT_FOUND) check(result);
@@ -209,9 +243,10 @@ void stage(HANDLE engine, bool release, FWP_BYTE_BLOB* app, Address* ip, UINT16 
         check(FwpmSubLayerAdd0(engine, &sub, nullptr));
     }
     if (!release) {
+        AppId dhcp(dhcpHost());
         for (auto layer : layers) {
             Rules rules{engine, layer};
-            rules.base();
+            rules.base(dhcp.id);
             if (luid) rules.tunnel(luid);
             if (ip && ip->ipv6 == layer.ipv6 && !layer.inbound) {
                 rules.application(8, app, *ip, port, IPPROTO_TCP);
@@ -221,12 +256,36 @@ void stage(HANDLE engine, bool release, FWP_BYTE_BLOB* app, Address* ip, UINT16 
     }
 }
 
-void replace(bool release, Address* ip = nullptr, UINT16 port = 0, UINT64 luid = 0) {
+void replace(bool release, Address* ip = nullptr, UINT16 port = 0, UINT64 luid = 0,
+             ULONGLONG unlockUntil = 0) {
     std::unique_ptr<AppId> app;
     if (ip) app = std::make_unique<AppId>((std::filesystem::path(executable()).parent_path() / L"xray.exe").wstring());
     Engine session;
-    check(FwpmTransactionBegin0(session.handle, 0));
+    // Inspect the temporary leases under the same write transaction as stage.
+    // Wait outside the transaction so a DNS session can finish and close.
+    const auto deadline = GetTickCount64() + 16000;
+    for (;;) {
+        check(FwpmTransactionBegin0(session.handle, 0));
+        bool busy = false;
+        for (const auto& layer : layers) {
+            if (layer.inbound) continue;
+            const auto key = filterKey(layer, dohSlot);
+            FWPM_FILTER0* filter = nullptr;
+            const auto result = FwpmFilterGetByKey0(session.handle, &key, &filter);
+            if (result == FWP_E_FILTER_NOT_FOUND) continue;
+            check(result);
+            FwpmFreeMemory0(reinterpret_cast<void**>(&filter));
+            busy = true;
+        }
+        if (!busy) break;
+        check(FwpmTransactionAbort0(session.handle));
+        if (GetTickCount64() >= deadline) throw DWORD(ERROR_BUSY);
+        Sleep(100);
+    }
     stage(session.handle, release, app ? app->id : nullptr, ip, port, luid);
+    // Expire delayed UAC approvals under the write lock, before commit.
+    // A later lock therefore either wins or observes this transaction aborted.
+    if (unlockUntil && GetTickCount64() >= unlockUntil) throw DWORD(ERROR_TIMEOUT);
     check(FwpmTransactionCommit0(session.handle));
 }
 
@@ -251,18 +310,41 @@ void validatePolicy() {
 
 void requestUnlock() {
     const auto path = executable();
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    require(SUCCEEDED(init));
+    struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
     SHELLEXECUTEINFOW info{sizeof(info)};
-    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
     info.lpVerb = L"runas";
     info.lpFile = path.c_str();
-    info.lpParameters = L"unlock";
+    const auto expires = GetTickCount64() + 90000;
+    const auto args = L"unlock " + std::to_wstring(expires);
+    info.lpParameters = args.c_str();
     info.nShow = SW_HIDE;
     win(ShellExecuteExW(&info));
-    WaitForSingleObject(info.hProcess, INFINITE);
+    std::unique_ptr<void, decltype(&CloseHandle)> process(info.hProcess, CloseHandle);
+    require(process != nullptr);
+    const auto now = GetTickCount64();
+    const auto wait = WaitForSingleObject(process.get(),
+        static_cast<DWORD>((expires > now ? expires - now : 0) + 5000));
+    if (wait == WAIT_TIMEOUT) throw DWORD(ERROR_TIMEOUT);
+    win(wait == WAIT_OBJECT_0);
     DWORD code = 1;
-    win(GetExitCodeProcess(info.hProcess, &code));
-    CloseHandle(info.hProcess);
+    win(GetExitCodeProcess(process.get(), &code));
     check(code);
+}
+
+void printBootId() {
+    // SystemBootEnvironmentInformation starts with a GUID. No WFP access
+    // is required. An unsupported information class leaves recovery intact.
+    struct BootEnvironment { GUID id; ULONG firmware; ULONGLONG flags; } info{};
+    ULONG length = 0;
+    require(NtQuerySystemInformation(static_cast<SYSTEM_INFORMATION_CLASS>(90),
+        &info, sizeof(info), &length) >= 0 && length >= sizeof(GUID));
+    wchar_t text[39]{};
+    require(!IsEqualGUID(info.id, GUID_NULL) && StringFromGUID2(info.id, text, ARRAYSIZE(text)) == 39);
+    text[37] = 0;
+    wprintf(L"%ls\n", text + 1);
 }
 
 void selfTest() {
@@ -270,11 +352,11 @@ void selfTest() {
     // opens a WFP session or modifies the host.
     for (auto layer : layers) {
         Rules rules{nullptr, layer};
-        rules.base();
+        FWP_BYTE_BLOB id{};
+        rules.base(&id);
         rules.tunnel(42);
-        require(rules.count == (layer.ipv6 ? 8u : 4u));
+        require(rules.count == (layer.ipv6 ? (layer.inbound ? 8u : 9u) : 4u));
         if (!layer.inbound) {
-            FWP_BYTE_BLOB id{};
             Address ip(layer.ipv6 ? L"2001:db8::1" : L"203.0.113.1");
             rules.application(8, &id, ip, 443, IPPROTO_TCP);
             rules.application(9, &id, ip, 443, IPPROTO_UDP);
@@ -286,17 +368,27 @@ void selfTest() {
 
 int wmain(int argc, wchar_t** argv) {
     try {
+        win(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32));
         const std::wstring op = argc > 1 ? argv[1] : L"";
+        if (argc == 2 && op == L"boot-id") { printBootId(); return 0; }
         if (argc == 2 && op == L"self-test") selfTest();
         else if (argc == 2 && op == L"validate-policy") validatePolicy();
         else if (argc == 2 && op == L"check-tun") require(tunnelLuid() != 0);
         else if (argc == 2 && op == L"status") puts(installed(Engine().handle) ? "active" : "off");
         else if (argc == 2 && op == L"unlock") replace(true);
+        else if (argc == 3 && op == L"unlock") {
+            require(*argv[2] && wcsspn(argv[2], L"0123456789") == wcslen(argv[2]));
+            const auto until = _wcstoui64(argv[2], nullptr, 10);
+            const auto now = GetTickCount64();
+            require(until > now && until - now <= 90000);
+            replace(true, nullptr, 0, 0, until);
+        }
         else if (argc == 2 && op == L"request-unlock") requestUnlock();
         else if (argc == 2 && op == L"lock") replace(false);
         else if (argc == 4 && op == L"resolve") resolve(argv[2], argv[3]);
         else if (argc == 4 && (op == L"allow" || op == L"attach")) {
             Address ip(argv[2]);
+            require(*argv[3] && wcsspn(argv[3], L"0123456789") == wcslen(argv[3]) && wcslen(argv[3]) <= 5);
             wchar_t* end = nullptr;
             const auto port = wcstoul(argv[3], &end, 10);
             require(end && !*end && port && port <= 65535);

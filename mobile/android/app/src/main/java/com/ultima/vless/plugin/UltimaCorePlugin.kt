@@ -69,6 +69,11 @@ class UltimaCorePlugin : Plugin() {
         watchNetwork()
     }
 
+    override fun handleOnResume() {
+        super.handleOnResume()
+        bridge.triggerDocumentJSEvent("ultimaVpnResume")
+    }
+
     override fun handleOnDestroy() {
         if (CoreRuntime.eventListener === coreListener) CoreRuntime.eventListener = null
         networkCallback?.let { callback ->
@@ -122,7 +127,7 @@ class UltimaCorePlugin : Plugin() {
     // ---- VPN session --------------------------------------------------------
 
     @PluginMethod
-    fun getVpnProtection(call: PluginCall) {
+    fun getVpnProtection(call: PluginCall) = background(call) {
         call.resolve(JSObject.fromJSONObject(CoreRuntime.vpnProtection()))
     }
 
@@ -132,7 +137,12 @@ class UltimaCorePlugin : Plugin() {
         val actions = listOf(Settings.ACTION_VPN_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_SETTINGS)
         for (action in actions) {
             val opened = runCatching {
-                context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val host = activity
+                if (host != null && !host.isFinishing && !host.isDestroyed) {
+                    host.startActivity(Intent(action))
+                } else {
+                    context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
             }
             if (opened.isSuccess) {
                 call.resolve()

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { app } from 'electron';
+import { logger } from './LoggerService';
 import helper from '../../../native/linux/kill-switch.py?raw';
 import {
   DesktopKillSwitch,
@@ -12,8 +13,26 @@ import {
 import { findPkexecPath, isProcessRoot } from './PrivilegeService';
 import { TUN_ADDRESS, TUN_INTERFACE_NAME } from './tunRoute/constants';
 
+async function bounded<T>(pending: Promise<T>, ms: number) {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      pending,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Controller timeout')), ms);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function openController() {
-  const python = '/usr/bin/python3';
+  const python = ['/usr/bin/python3', '/bin/python3'].find((p) =>
+    fs.existsSync(p),
+  );
+  if (!python) throw new Error('Python 3 unavailable');
   const root = isProcessRoot();
   const elevate = root ? null : findPkexecPath();
   if (!root && !elevate) throw new Error('PolicyKit unavailable');
@@ -25,6 +44,14 @@ async function openController() {
     elevate ? ['--disable-internal-agent', python, ...args] : args,
     {
       cwd: '/',
+      env: root
+        ? {
+            PATH: '/usr/sbin:/usr/bin:/sbin:/bin',
+            SUDO_UID: /^\d+$/.test(process.env.SUDO_UID ?? '')
+              ? process.env.SUDO_UID
+              : undefined,
+          }
+        : undefined,
       stdio: ['pipe', 'pipe', 'ignore'],
     },
   );
@@ -33,20 +60,46 @@ async function openController() {
   const closed = new Promise<void>((resolve) => {
     child.once('close', () => resolve());
   });
-  child.on('error', () => reader.close());
+  child.on('error', (error: NodeJS.ErrnoException) => {
+    logger.warn('LinuxKillSwitch', 'Controller failed to start', {
+      code: error.code,
+    });
+    reader.close();
+  });
   child.stdin.on('error', () => reader.close());
-  async function read() {
-    const next = await lines.next();
+  async function read(timeout = 45000) {
+    const next = await bounded(lines.next(), timeout);
     if (next.done) throw new Error('Kill Switch controller exited');
+    if (/^error:[A-Za-z0-9_]+:-?\d+$/.test(next.value)) {
+      logger.warn('LinuxKillSwitch', 'Controller operation failed', {
+        reason: next.value,
+      });
+      return 'error';
+    }
     return next.value;
   }
   async function close() {
     child.stdin.end();
-    await closed;
+    try {
+      await bounded(closed, 18000);
+    } catch {
+      // A PolicyKit child may be owned by root. Close both pipes and never
+      // reuse this controller after a timeout. Its flock excludes late writes.
+      logger.warn('LinuxKillSwitch', 'Controller shutdown timed out');
+      reader.close();
+      child.stdout.destroy();
+      child.stdin.destroy();
+      child.kill('SIGTERM');
+      child.unref();
+    }
   }
   try {
-    if ((await read()) !== 'ready') throw new Error('Authorization failed');
+    if ((await read(120000)) !== 'ready')
+      throw new Error('Authorization failed');
   } catch (error) {
+    logger.warn('LinuxKillSwitch', 'Controller startup failed', {
+      reason: error instanceof Error ? error.message : 'unknown',
+    });
     await close();
     throw error;
   }
@@ -80,6 +133,10 @@ export function linuxCommands(open = openController): RunGuard {
     try {
       result = await controller.request([op, ...args]);
     } catch (error) {
+      logger.warn('LinuxKillSwitch', 'Controller request failed', {
+        op,
+        reason: error instanceof Error ? error.message : 'unknown',
+      });
       await controller.close();
       controller = undefined;
       throw error;

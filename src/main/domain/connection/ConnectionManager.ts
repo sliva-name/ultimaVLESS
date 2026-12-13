@@ -859,6 +859,7 @@ macVpn?.configure(
     // A provider stopped in System Settings is a local failure. Don't mark
     // a healthy server blocked or try to bypass the user's OS decision.
     if (connectionManager.getPhase() === 'connected') {
+      connectionMonitorService.pauseProbes();
       void connectionManager
         .cleanupAfterFailure('macOS VPN session lost')
         .catch((error) =>

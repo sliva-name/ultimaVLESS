@@ -56,7 +56,8 @@ export function createConnectionRuntime(deps: {
   proxy: NetworkModeRuntime;
   tun: NetworkModeRuntime;
   validator?: RuntimeValidator;
-  guard?: Pick<DesktopKillSwitch, 'lock' | 'status'>;
+  guard?: Pick<DesktopKillSwitch, 'lock' | 'status'> &
+    Partial<Pick<DesktopKillSwitch, 'park'>>;
 }): ConnectionRuntime {
   let activeMode: ConnectionMode | null = null;
   let activePorts: RuntimePorts = { ...PRIMARY_RUNTIME_PORTS };
@@ -73,11 +74,14 @@ export function createConnectionRuntime(deps: {
 
   // Keep the system block independent of Xray's lifetime. Neither failed
   // validation, cancellation nor exhausting the candidates releases it.
-  async function protect(spec: ConnectionSpec): Promise<void> {
+  async function protect(
+    spec: ConnectionSpec,
+    signal?: AbortSignal,
+  ): Promise<void> {
     if (spec.protectTun) {
       if (!deps.guard || spec.mode !== 'tun')
         throw new Error('Kill Switch unavailable');
-      await deps.guard.lock();
+      await deps.guard.lock(signal);
     } else if (deps.guard?.status) {
       throw new Error(
         'Kill Switch: release the network block before connecting without protection.',
@@ -113,7 +117,19 @@ export function createConnectionRuntime(deps: {
   }
 
   async function tearDown(): Promise<void> {
-    await stopCore();
+    try {
+      await stopCore();
+    } finally {
+      // A failed park must not suppress a requested explicit unlock. Preserve
+      // the recovery marker and report the failure for a retry.
+      await deps.guard?.park?.().catch((error) => {
+        logger.error(
+          'ConnectionRuntime',
+          'Failed to clear temporary VPN permissions',
+          error,
+        );
+      });
+    }
     await deactivateNetwork(false);
     activeMode = null;
     activePorts = { ...PRIMARY_RUNTIME_PORTS };
@@ -206,7 +222,7 @@ export function createConnectionRuntime(deps: {
 
   return {
     async start(spec: ConnectionSpec, signal?: AbortSignal): Promise<void> {
-      if (spec.protectTun || deps.guard?.status) await protect(spec);
+      if (spec.protectTun || deps.guard?.status) await protect(spec, signal);
       await tearDown();
       try {
         await bringUp(spec, signal, { validate: false });
@@ -221,7 +237,7 @@ export function createConnectionRuntime(deps: {
     },
 
     async switch(spec: ConnectionSpec, signal?: AbortSignal): Promise<void> {
-      if (spec.protectTun || deps.guard?.status) await protect(spec);
+      if (spec.protectTun || deps.guard?.status) await protect(spec, signal);
       const canStage =
         spec.mode === 'proxy' &&
         activeMode === 'proxy' &&

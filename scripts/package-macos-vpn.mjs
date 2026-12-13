@@ -47,6 +47,15 @@ function profile(file, bundle) {
       encoding: 'utf8',
     }).trim();
   const entitlements = JSON.parse(read('Entitlements', 'json'));
+  const groups = entitlements['com.apple.security.application-groups'];
+  if (
+    !Array.isArray(groups) ||
+    !(groups.includes(group) || groups.includes(team + '.*'))
+  ) {
+    throw new Error(
+      'Enable App Groups for ' + bundle + ' and regenerate its profile',
+    );
+  }
   if (
     !JSON.parse(read('TeamIdentifier', 'json')).includes(team) ||
     !(Date.parse(read('ExpirationDate', 'raw')) > Date.now()) ||
@@ -194,9 +203,13 @@ for (const file of [
 ]) {
   fs.accessSync(path.join(extension, file));
 }
-for (const file of ['xray', 'ultima-vpn.node']) {
+for (const file of [
+  path.join(app, 'Contents/Resources/bin/xray'),
+  path.join(app, 'Contents/Resources/bin/ultima-vpn.node'),
+  path.join(extension, 'Contents/MacOS/PacketTunnel'),
+]) {
   execFileSync('/usr/bin/lipo', [
-    path.join(app, 'Contents/Resources/bin', file),
+    file,
     '-verify_arch',
     cpu === 'x64' ? 'x86_64' : cpu,
   ]);

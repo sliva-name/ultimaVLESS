@@ -34,14 +34,21 @@ typedef void (^Completion)(NSDictionary *);
 @property (nonatomic, strong) UVOperation *pending;
 @property (nonatomic) BOOL strict;
 @property (nonatomic) BOOL awaitingApproval;
+@property (nonatomic) BOOL sawStartup;
+@property (nonatomic) BOOL requestedUpgrade;
+@property (nonatomic) unsigned startPolls;
 @end
 
+// All operation state, including the cancellable start, belongs to the main queue.
+static __weak UVOperation *pendingStart;
 @implementation UVOperation
 
 - (void)finish:(NSDictionary *)value {
-    if (!self.completion) return;
-    self.completion(value ?: @{@"error": @"VPN provider did not respond"});
+    Completion complete = self.completion;
+    if (!complete) return;
     self.completion = nil;
+    if (pendingStart == self) pendingStart = nil;
+    complete(value ?: @{@"error": @"VPN provider did not respond"});
     self.request = nil;
     self.activation = nil;
     self.pending = nil;
@@ -81,6 +88,13 @@ typedef void (^Completion)(NSDictionary *);
 - (void)waitForConnection:(BOOL)connecting {
     if (!self.completion) return;
     NEVPNStatus status = manager.connection.status;
+    if (connecting && (status == NEVPNStatusConnecting || status == NEVPNStatusReasserting))
+        self.sawStartup = YES;
+    if (connecting && (status == NEVPNStatusInvalid ||
+        (status == NEVPNStatusDisconnected && (self.sawStartup || ++self.startPolls >= 20)))) {
+        [self fail:@"VPN provider stopped during startup"];
+        return;
+    }
     if (connecting && status == NEVPNStatusConnected) {
         [self message:@"park"];
     } else if (!connecting && (status == NEVPNStatusDisconnected || status == NEVPNStatusInvalid)) {
@@ -127,8 +141,36 @@ typedef void (^Completion)(NSDictionary *);
     NSString *op = self.request[@"op"];
     NEVPNStatus status = manager.connection.status;
     BOOL off = !manager || status == NEVPNStatusDisconnected || status == NEVPNStatusInvalid;
+    if ([op isEqual:@"cleanup"]) {
+        // Only a prior ordinary tunnel can be released without user intent.
+        if (off || manager.protocolConfiguration.includeAllNetworks) {
+            [self finish:@{@"state": @"off"}];
+            return;
+        }
+        [manager.connection stopVPNTunnel];
+        [self waitForConnection:NO];
+        return;
+    }
     if ([op isEqual:@"ensure"]) {
-        if (!off) { [self message:@"park"]; return; }
+        if (!off) {
+            BOOL current = manager.protocolConfiguration.includeAllNetworks;
+            if (current && !self.strict) {
+                [self fail:@"Release the strict VPN first"];
+                return;
+            }
+            if (!current && self.strict && !self.requestedUpgrade && status != NEVPNStatusDisconnecting) {
+                // includeAllNetworks is fixed for the lifetime of a session.
+                self.requestedUpgrade = YES;
+                [manager.connection stopVPNTunnel];
+            } else if (current == self.strict && status == NEVPNStatusConnected) {
+                [self message:@"park"];
+                return;
+            }
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                [self perform];
+            });
+            return;
+        }
         self.activation = [OSSystemExtensionRequest activationRequestForExtension:providerID
                                                                            queue:dispatch_get_main_queue()];
         self.activation.delegate = self;
@@ -141,6 +183,10 @@ typedef void (^Completion)(NSDictionary *);
         }
         [manager.connection stopVPNTunnel];
         [self waitForConnection:NO];
+    } else if ([op isEqual:@"status"] && !off && status != NEVPNStatusConnected) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            [self perform];
+        });
     } else if (off && [op isEqual:@"status"]) {
         [self finish:@{@"state": @"off"}];
     } else {
@@ -149,6 +195,17 @@ typedef void (^Completion)(NSDictionary *);
 }
 
 - (void)begin {
+    NSString *op = self.request[@"op"];
+    NSString *token = self.request[@"requestId"];
+    if ([op isEqual:@"cancel"]) {
+        UVOperation *target = pendingStart;
+        if ([token isKindOfClass:NSString.class] && [target.request[@"requestId"] isEqual:token]) {
+            [target fail:@"VPN startup cancelled"];
+        }
+        [self finish:@{@"state": @"off"}];
+        return;
+    }
+    if ([op isEqual:@"ensure"] || [op isEqual:@"replace"]) pendingStart = self;
     self.pending = self; // OSSystemExtensionRequest's delegate is weak.
     self.strict = [self.request[@"strict"] boolValue];
     int seconds = [self.request[@"op"] isEqual:@"ensure"] ? 120 : 25;
@@ -226,8 +283,9 @@ static napi_value run(napi_env env, napi_callback_info info) {
         op.request = request;
         op.completion = ^(NSDictionary *response) {
             NSData *encoded = [NSJSONSerialization dataWithJSONObject:response options:0 error:NULL];
+            if (!encoded) encoded = [@"{\"error\":\"Invalid VPN response\"}" dataUsingEncoding:NSUTF8StringEncoding];
             void *retained = (void *)CFBridgingRetain(encoded);
-            if (napi_call_threadsafe_function(reply, retained, napi_tsfn_nonblocking) != napi_ok)
+            if (napi_call_threadsafe_function(reply, retained, napi_tsfn_nonblocking) != napi_ok && retained)
                 CFRelease(retained);
             napi_release_threadsafe_function(reply, napi_tsfn_release);
         };
