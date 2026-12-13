@@ -9,6 +9,7 @@ mkdir -p "$out"
 inc="$(node -p "require('path').resolve(process.execPath, '../../include/node')")"
 test -f "$inc/node_api.h"
 export MACOSX_DEPLOYMENT_TARGET=13.0
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export CGO_ENABLED=1
 cd native/macos/core
 go mod verify
@@ -21,7 +22,7 @@ for cpu in "$@"; do
   dest="$out/$cpu"
   mkdir -p "$dest"
   GOARCH="$([ "$cpu" = x64 ] && echo amd64 || echo arm64)" \
-    CC="$(xcrun --find clang) -arch $arch" \
+    CC="/usr/bin/clang -arch $arch" \
     go build -mod=readonly -trimpath -buildmode=c-archive -ldflags="-s -w" -o "$dest/uvcore.a" .
   flags=(-arch "$arch" -O2 -fobjc-arc -fblocks -framework Foundation -framework NetworkExtension -framework Security)
   xcrun clang "../PacketTunnel.m" "$dest/uvcore.a" -I"$dest" "${flags[@]}" \
