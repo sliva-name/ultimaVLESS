@@ -168,11 +168,11 @@ await build({
   targets: Platform.MAC.createTarget(['dir'], Arch[cpu]),
   publish: 'never',
   config: {
-    ...pkg.build,
-    directories: { ...pkg.build.directories, output },
+    // electron-builder already merges package.json. Reapplying its publish
+    // array here would overwrite fields of the first provider.
+    directories: { output },
     forceCodeSigning: !smoke,
     mac: {
-      ...pkg.build.mac,
       identity,
       minimumSystemVersion: '13.0',
       extendInfo: { NSSystemExtensionUsageDescription: usage },

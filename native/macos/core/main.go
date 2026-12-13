@@ -190,6 +190,19 @@ func probe(timeout time.Duration) bool {
 	if engine == nil {
 		return false
 	}
+	// Reserve part of the deadline for a second HTTPS origin. A blocked or
+	// unavailable check service alone must not trigger server switching.
+	deadline := time.Now().Add(timeout)
+	if checkHTTPS(engine, "https://connectivitycheck.gstatic.com/generate_204", 204, timeout/2) {
+		return true
+	}
+	return checkHTTPS(engine, "https://www.apple.com/library/test/success.html", 200, time.Until(deadline))
+}
+
+func checkHTTPS(engine *core.Instance, url string, expected int, timeout time.Duration) bool {
+	if timeout <= 0 {
+		return false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
@@ -201,7 +214,7 @@ func probe(timeout time.Duration) bool {
 	}}
 	defer transport.CloseIdleConnections()
 	client := http.Client{Transport: transport, Timeout: timeout, CheckRedirect: noRedirect}
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://connectivitycheck.gstatic.com/generate_204", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return false
 	}
@@ -210,7 +223,7 @@ func probe(timeout time.Duration) bool {
 		return false
 	}
 	resp.Body.Close()
-	return resp.StatusCode == 204
+	return resp.StatusCode == expected
 }
 
 // Bootstrap is performed by the provider while the packet flow is parked.
