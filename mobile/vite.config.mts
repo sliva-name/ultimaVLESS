@@ -37,6 +37,7 @@ const PLATFORM_OVERRIDES: Record<string, string> = {
     'platform/xrayLogCursor.ts',
   'main/services/coreProbe.ts': 'platform/coreProbe.ts',
   'main/services/killSwitch.ts': 'platform/killSwitch.ts',
+  'main/services/macVpn.ts': 'platform/killSwitch.ts',
   'main/services/runningApps.ts': 'platform/runningApps.ts',
 };
 

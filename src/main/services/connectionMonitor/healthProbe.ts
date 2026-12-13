@@ -103,6 +103,20 @@ export async function isHostInternetUnavailable(
   if (platform === 'linux' && directBlocked) {
     return !(await tunRouteService.hasLinuxUplink());
   }
+  if (platform === 'darwin') {
+    // utun and local sharing interfaces can outlive the last physical link.
+    return !Object.entries(os.networkInterfaces()).some(
+      ([name, addresses]) =>
+        /^(en|ppp|pdp_ip)\d+$/.test(name) &&
+        addresses?.some(
+          (a) =>
+            !a.internal &&
+            (a.family === 'IPv4'
+              ? !a.address.startsWith('169.254.') && a.address !== TUN_ADDRESS
+              : !/^fe[89ab]/i.test(a.address)),
+        ),
+    );
+  }
   const addresses = listHostIpv4Addresses();
   if (addresses.length === 0) {
     return true;

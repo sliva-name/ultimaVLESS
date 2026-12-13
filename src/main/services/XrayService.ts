@@ -31,6 +31,7 @@ import { sendConsoleBreak } from './xray/windowsConsoleBreak';
 import { findBusyLoopbackPort } from './xray/loopbackPorts';
 import { summarizeStartupFailure } from './xray/startupFailure';
 import { resolveChainVia } from './serverChain';
+import { macVpn } from './macVpn';
 
 export interface XrayUnexpectedExitEvent {
   config: VlessConfig;
@@ -194,6 +195,19 @@ export class XrayService extends EventEmitter {
 
     let xrayConfig;
     try {
+      const via =
+        options.guardedVia === undefined
+          ? resolveChainVia(config)
+          : (options.guardedVia ?? undefined);
+      if (
+        process.platform === 'darwin' &&
+        connectionMode === 'tun' &&
+        (config.rawConfig || via?.rawConfig)
+      ) {
+        throw new Error(
+          'macOS VPN requires a structured server profile. Raw Xray JSON cannot run inside a system extension.',
+        );
+      }
       xrayConfig = XrayConfigCompiler.compile(config, {
         logPath,
         connectionMode,
@@ -211,11 +225,27 @@ export class XrayService extends EventEmitter {
           options.guardedVia !== undefined &&
           fs.existsSync('/run/systemd/resolve/io.systemd.Resolve') &&
           fs.existsSync('/usr/bin/resolvectl'),
-        via:
-          options.guardedVia === undefined
-            ? resolveChainVia(config)
-            : (options.guardedVia ?? undefined),
+        via,
       });
+      if (process.platform === 'darwin' && connectionMode === 'tun') {
+        if (!macVpn || slot !== 'active')
+          throw new Error('macOS Network Extension unavailable');
+        await macVpn.start(xrayConfig, options.guardedVia !== undefined);
+        const now = Date.now();
+        this.setHealthStatus({
+          state: 'running',
+          ready: true,
+          xrayRunning: true,
+          localProxyReachable: null,
+          lastStartAt: now,
+          lastReadyAt: now,
+          lastReadinessCheckAt: now,
+          lastFailureAt: null,
+          lastFailureReason: null,
+          lastReadinessError: null,
+        });
+        return;
+      }
     } catch (e) {
       const error = e instanceof Error ? e : new Error(String(e));
       if (slot === 'active') {
@@ -540,6 +570,27 @@ export class XrayService extends EventEmitter {
    */
   public stop(): void {
     this.abortStaging();
+    if (macVpn?.active && !this.stopWaitPromise) {
+      this.setHealthStatus({ state: 'stopping', ready: false });
+      const stopped = macVpn.stop().then(() => {
+        this.setHealthStatus({
+          state: 'stopped',
+          ready: false,
+          xrayRunning: false,
+        });
+      });
+      this.stopWaitPromise = stopped;
+      const clear = () => {
+        if (this.stopWaitPromise === stopped) this.stopWaitPromise = null;
+      };
+      void stopped.then(clear, (error) => {
+        clear();
+        this.markFailed(
+          error instanceof Error ? error.message : 'VPN shutdown failed',
+        );
+      });
+      return;
+    }
     if (this.process) {
       const processToStop = this.process;
       logger.info('XrayService', 'Stopping process...');
@@ -588,7 +639,9 @@ export class XrayService extends EventEmitter {
    * @returns {boolean} True if running, false otherwise.
    */
   public isRunning(): boolean {
-    return this.process !== null || this.stopWaitPromise !== null;
+    return (
+      !!macVpn?.active || this.process !== null || this.stopWaitPromise !== null
+    );
   }
 
   public getActivePorts(): RuntimePorts {
@@ -631,7 +684,7 @@ export class XrayService extends EventEmitter {
     return {
       ...this.healthStatus,
       xrayRunning:
-        this.process !== null &&
+        (!!macVpn?.active || this.process !== null) &&
         this.healthStatus.state !== 'stopped' &&
         this.healthStatus.state !== 'failed',
     };

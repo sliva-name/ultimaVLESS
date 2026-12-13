@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { macVpn } from './macVpn';
 import type { XrayInbound, XrayRoutingRule } from '@/shared/xray-types';
 import { probeHttpThroughProxy, probeTcpPort } from './networkProbe';
 
@@ -56,6 +57,7 @@ export async function probeCoreListeners(
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<boolean> {
+  if (macVpn?.active) return macVpn.check();
   const [socksReady, httpReady] = await Promise.all([
     probeTcpPort(ports.socks, '127.0.0.1', timeoutMs, signal),
     probeTcpPort(ports.http, '127.0.0.1', timeoutMs, signal),
@@ -67,6 +69,7 @@ export function probeTrafficThroughCore(
   ports: CoreListenerPorts,
   options: CoreTrafficProbeOptions,
 ): Promise<boolean> {
+  if (macVpn?.active) return macVpn.probe(options);
   return probeHttpThroughProxy(
     ports.http,
     '127.0.0.1',

@@ -350,7 +350,7 @@ export interface PerformanceSettings {
    * VPN's DNS, VMs resolving through the host's NAT and captive portals.
    */
   tunBlockDnsLeaks: boolean;
-  /** Windows and Linux TUN. Block traffic outside the tunnel until explicit disconnect. */
+  /** Desktop TUN. Keep direct access blocked during server changes and failures. */
   tunKillSwitch: boolean;
   /**
    * Split tunneling: hosts that leave through the physical interface instead of

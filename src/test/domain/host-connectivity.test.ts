@@ -126,6 +126,28 @@ describe('host internet check in TUN mode', () => {
     expect(uplinkProbe).toHaveBeenCalledWith(['192.168.0.105', '172.20.0.1']);
   });
 
+  it('ignores the Mac packet tunnel and local bridges while the uplink is down', async () => {
+    const virtual = {
+      utun7: [ipv4('172.19.0.1')],
+      bridge100: [ipv4('192.168.64.1')],
+    };
+    const offline = () => isHostInternetUnavailable('tun', 'darwin', true);
+    stubInterfaces(virtual);
+    await expect(offline()).resolves.toBe(true);
+    stubInterfaces({
+      ...virtual,
+      en0: [{ ...ipv4('fe80::a'), family: 'IPv6', scopeid: 4 }],
+    });
+    await expect(offline()).resolves.toBe(true);
+    stubInterfaces({
+      ...virtual,
+      en0: [{ ...ipv4('2001:db8::1'), family: 'IPv6', scopeid: 4 }],
+    });
+    await expect(offline()).resolves.toBe(false);
+    expect(uplinkProbe).not.toHaveBeenCalled();
+    expect(probeDirectInternetConnectivity).not.toHaveBeenCalled();
+  });
+
   it('elsewhere trusts the adapter address: a bound socket would enter TUN', async () => {
     stubInterfaces({ en0: [ipv4('192.168.0.105')] });
 

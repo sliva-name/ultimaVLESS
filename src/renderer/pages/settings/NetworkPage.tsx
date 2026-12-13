@@ -129,7 +129,9 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       </Panel>
 
       {(windowsTun ||
-        (tunCapability?.platform === 'linux' && tunCapability.supported)) && (
+        (tunCapability?.supported &&
+          (tunCapability.platform === 'linux' ||
+            tunCapability.platform === 'darwin'))) && (
         <Panel locked={locked} foot={<Foot>{t('pages.nextConnection')}</Foot>}>
           <RowGroup>
             <Row
@@ -137,7 +139,9 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
               hint={t(
                 windowsTun
                   ? 'settings.network.tunKillSwitchHint'
-                  : 'settings.network.linuxKillSwitchHint',
+                  : tunCapability?.platform === 'darwin'
+                    ? 'settings.network.macKillSwitchHint'
+                    : 'settings.network.linuxKillSwitchHint',
               )}
               trailing={
                 <Toggle

@@ -14,6 +14,7 @@ import type { ConnectionSpec } from './ConnectionSpec';
 import type { NetworkModeRuntime } from './NetworkModeRuntime';
 import type { RuntimeValidator } from './RuntimeValidator';
 import type { DesktopKillSwitch } from '@/main/services/DesktopKillSwitch';
+import { macVpn } from '@/main/services/macVpn';
 
 export interface RuntimeStatus {
   xrayRunning: boolean;
@@ -86,7 +87,7 @@ export function createConnectionRuntime(deps: {
 
   async function stopCore(): Promise<void> {
     xray.stop();
-    if (deps.guard?.status) {
+    if (deps.guard?.status || macVpn) {
       await xray.awaitPendingStop?.();
       if (xray.isRunning())
         throw new Error(

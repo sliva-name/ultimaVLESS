@@ -125,7 +125,7 @@ Transports: RAW (TCP), XHTTP, WebSocket, gRPC, HTTPUpgrade, mKCP. REALITY and Vi
 **TUN** — captures all network traffic through a virtual adapter, including programs without proxy support.
 - **Windows** — a UAC prompt appears when connecting.
 - **Linux** — needs a PolicyKit agent (`pkexec`) so the client can ask for rights, or running as root.
-- **macOS** — TUN is not available, use Proxy.
+- **macOS** — regular builds use the proxy. TUN requires macOS 13 or later and the [signed Network Extension build](docs/macos-vpn.md).
 
 ### Kill Switch
 
@@ -143,7 +143,9 @@ The block survives server switches, failures, cancellation and app exit. Select 
 
 Connect in VPN mode. Under **Kill Switch**, open Android VPN settings, select UltimaVLESS and enable both **Always-on VPN** and **Block connections without VPN**. The second setting blocks direct connections from apps during an outage. Disable it in Android to restore normal access. The client can read both settings during an active VPN session on Android 10 or later. Excluded applications may lose connectivity. Direct routing rules inside Xray still apply.
 
-**macOS** currently supports proxy mode only. [System VPN protection on macOS](docs/macos-vpn.md) is pending.
+**macOS**
+
+In the [Network Extension build](docs/macos-vpn.md), select TUN, enable Kill Switch and approve the system extension and VPN at first connection. Protection starts when the provider confirms the VPN session. During server failures and switches the provider drops packets until it verifies the new connection. macOS exempts some system traffic. Stopping the VPN in System Settings, termination of the extension or a reboot can restore direct access.
 
 ## Where things are
 

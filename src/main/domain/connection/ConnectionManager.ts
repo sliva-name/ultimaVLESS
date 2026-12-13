@@ -50,6 +50,7 @@ import {
 } from './ConnectionPolicy';
 import { SessionPolicyState } from './SessionPolicyState';
 import { desktopKillSwitch } from '@/main/services/killSwitch';
+import { macVpn } from '@/main/services/macVpn';
 import type { DesktopKillSwitch } from '@/main/services/DesktopKillSwitch';
 import { resolveChainVia } from '@/main/services/serverChain';
 import type { ServerRepository } from '@/main/domain/server/ServerRepository';
@@ -851,3 +852,18 @@ export class ConnectionManager extends EventEmitter {
 }
 
 export const connectionManager = new ConnectionManager();
+macVpn?.configure(
+  () => configService.getPerformanceSettings().tunMtu,
+  () => {
+    connectionManager.emit('policy-changed');
+    // A provider stopped in System Settings is a local failure. Don't mark
+    // a healthy server blocked or try to bypass the user's OS decision.
+    if (connectionManager.getPhase() === 'connected') {
+      void connectionManager
+        .cleanupAfterFailure('macOS VPN session lost')
+        .catch((error) =>
+          logger.error('ConnectionManager', 'macOS VPN cleanup failed', error),
+        );
+    }
+  },
+);

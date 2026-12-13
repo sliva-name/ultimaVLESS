@@ -48,8 +48,16 @@
     // The client's DNS hijack rule sends these requests through the proxy.
     settings.DNSSettings = [[NEDNSSettings alloc] initWithServers:@[@"172.19.0.2"]];
     settings.DNSSettings.matchDomains = @[@""];
+    __weak UVPacketTunnel *weakSelf = self;
+    dispatch_queue_t queue = self.work;
+    NSUInteger generation = self.generation;
     [self setTunnelNetworkSettings:settings completionHandler:^(NSError *error) {
-        dispatch_async(self.work, ^{
+        dispatch_async(queue, ^{
+            UVPacketTunnel *self = weakSelf;
+            if (!self || generation != self.generation) {
+                done([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
+                return;
+            }
             if (!error) {
                 self.ready = YES;
                 [self readNext:++self->_generation];
@@ -62,7 +70,10 @@
 // The provider owns routing. Xray sees only a private connected datagram
 // socket with Darwin's 4-byte family header. No private packetFlow properties.
 - (void)readNext:(NSUInteger)generation {
+    __weak UVPacketTunnel *weakSelf = self;
     [self.packetFlow readPacketsWithCompletionHandler:^(NSArray<NSData *> *packets, NSArray<NSNumber *> *families) {
+        UVPacketTunnel *self = weakSelf;
+        if (!self) return;
         dispatch_async(self.work, ^{
             if (!self.ready || generation != self.generation) return;
             if (self.peer >= 0) {
@@ -161,12 +172,13 @@
             free(ip);
         } else if ([op isEqual:@"probe"] && self.peer >= 0) {
             // Periodic probes must never block the packet queue.
-            int fd = self.peer;
+            // A new connection can reuse the same integer file descriptor.
+            dispatch_source_t transport = self.source;
             int timeout = [r[@"timeout"] intValue];
             dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
                 BOOL ok = UVProbe(timeout);
                 dispatch_async(self.work, ^{
-                    if (self.peer != fd || !ok) { reply(nil); return; }
+                    if (self.source != transport || !ok) { reply(nil); return; }
                     result[@"state"] = @"running";
                     reply([NSJSONSerialization dataWithJSONObject:result options:0 error:NULL]);
                 });

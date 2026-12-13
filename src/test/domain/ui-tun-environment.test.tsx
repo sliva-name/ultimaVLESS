@@ -83,12 +83,13 @@ function renderNetworkPage(
   isConnected = false,
   page: 'network' | 'dns' | 'core' = 'network',
   platform: 'win32' | 'linux' | 'darwin' = 'win32',
+  signedMac = false,
 ) {
   const electronApi = createElectronApiMock();
   if (platform !== 'win32') {
     electronApi.getTunCapabilityStatus.mockResolvedValue({
       platform,
-      supported: platform === 'linux',
+      supported: platform === 'linux' || (platform === 'darwin' && signedMac),
       hasPrivileges: true,
       privilegeHint: null,
       unsupportedReason: null,
@@ -207,7 +208,20 @@ describe('Desktop Kill Switch', () => {
       ),
     );
   });
-  it('explains why macOS has no toggle', async () => {
+  it('offers opt-in protection in the macOS Network Extension build', async () => {
+    const api = renderNetworkPage('', {}, false, 'network', 'darwin', true);
+    expect(
+      await screen.findByText(/Разрешите системное расширение/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: 'Kill Switch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() =>
+      expect(api.setPerformanceSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ tunKillSwitch: true }),
+      ),
+    );
+  });
+  it('explains why a proxy-only macOS build has no toggle', async () => {
     renderNetworkPage('', {}, false, 'network', 'darwin');
     expect(await screen.findByText(/macOS.*Kill Switch/)).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Kill Switch' })).toBeNull();

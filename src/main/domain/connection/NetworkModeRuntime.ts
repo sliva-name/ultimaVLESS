@@ -59,7 +59,9 @@ export function createTunNetworkRuntime(
       const perf = configService.getPerformanceSettings();
       if (spec.protectTun) {
         if (
-          (platform !== 'win32' && platform !== 'linux') ||
+          (platform !== 'win32' &&
+            platform !== 'linux' &&
+            platform !== 'darwin') ||
           !guard ||
           !chainVia
         )
@@ -83,7 +85,7 @@ export function createTunNetworkRuntime(
             guardedVia: via ? endpoint : null,
             tunIpv6: platform === 'linux' ? isLinuxIpv6Available() : undefined,
             tunSplitDefaultRoute: platform === 'linux',
-            // The independent firewall policy also covers DNS.
+            // The platform's traffic policy also covers DNS.
             blockDnsLeaks: false,
           },
         };
@@ -108,7 +110,7 @@ export function createTunNetworkRuntime(
         },
       };
     },
-    // Xray adds the TUN routes when it starts and removes them when it exits.
+    // macOS owns the provider routes. Xray manages them on other desktops.
     async activate(prepared): Promise<void> {
       if (prepared.guardedEndpoint) {
         if (!guard) throw new Error('Kill Switch unavailable');

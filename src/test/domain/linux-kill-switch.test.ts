@@ -104,12 +104,12 @@ describe('Linux Kill Switch', () => {
       create('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb').status,
     ).toBeUndefined();
   });
-  it('rejects a protected macOS session before granting any exceptions', async () => {
+  it('rejects an unsupported OS before granting any exceptions', async () => {
     const { guard, open } = setup();
     const runtime = createTunNetworkRuntime(
       { prepareRoutingPlan: vi.fn() },
       { getPerformanceSettings: () => DEFAULT_PERFORMANCE_SETTINGS },
-      'darwin',
+      'freebsd',
       guard,
       () => undefined,
     );

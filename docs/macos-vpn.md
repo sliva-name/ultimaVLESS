@@ -1,15 +1,38 @@
-# macOS VPN integration
+# TUN and Kill Switch on macOS
 
-**Status** — UltimaVLESS currently controls the system proxy on macOS. Applications can bypass a proxy. The settings page keeps TUN and Kill Switch unavailable.
+The standard macOS downloads and development builds use the system proxy. Applications can bypass a proxy. The separate VPN build requires macOS 13 or later, a signed host, a signed packet tunnel system extension and user approval. The same source supports Intel and Apple Silicon.
 
-The bundled [Xray 26.11.9 Darwin implementation](https://github.com/XTLS/Xray-core/blob/v26.11.9/proxy/tun/tun_darwin.go) supports a utun interface. Opening this device alone leaves routing, DNS, protection across process exits and authorization to the client.
+## Using the VPN build
 
-## Proposed integration for direct distribution
+Move UltimaVLESS to Applications before launching it. In **Settings → Mode and network**, select **TUN**, enable **Kill Switch** if desired and save. Connect with a structured server profile. Approve the extension and the VPN configuration when macOS asks. If approval times out, finish it in System Settings and reconnect. Apple may require a restart after an extension update.
 
-- Package a signed Network Extension system extension with a native `NEPacketTunnelProvider`. Apple specifies the packaging and signing options in [TN3134](https://developer.apple.com/documentation/technotes/tn3134-network-extension-provider-deployment). The current Electron distribution needs a native host bridge, matching Network Extension entitlements and provisioning, extension activation, user consent, signing and notarization.
-- Manage the VPN configuration with `NETunnelProviderManager`. Expose the installed provider, approval, tunnel state and active policy to Electron. Use Keychain references for secrets and authenticated provider messages for server changes. Keep elevated access out of the renderer.
-- Run a compatible packet-processing core in the provider and integrate with the public packet flow API. The existing external Xray executable opens its own interface. A provider adapter is needed to exchange packets without private file descriptor access or competing route managers.
-- Supply IPv4 and IPv6 routes and tunnel DNS through `NEPacketTunnelNetworkSettings`. Request `includeAllNetworks` for strict mode on supported systems. Suspend split routes, keep only the required VPN transport outside the tunnel and handle endpoint resolution before each switch. Document the [system traffic Apple always excludes](https://developer.apple.com/documentation/networkextension/routing-your-vpn-network-traffic), including network setup and captive portal negotiation.
-- Keep the same provider and network settings alive across server changes. While a new transport is unavailable, discard outgoing packets in the provider. Restore forwarding after tunnel validation. Closing the Electron window should leave the VPN configuration intact.
+Protection starts once macOS has connected the VPN and the provider has confirmed its policy. It does not cover the initial approval window. Changing servers keeps the same VPN session. While no verified transport is available, the provider drops packets. In strict mode the client suspends bypass rules and keeps the tunnel in this blocking state after a failed connection or normal app exit.
 
-A disconnected provider, revoked approval and a stopped system extension require separate handling. The UI can claim protection only for states where macOS enforcement is confirmed. A signed build on macOS and evidence of the behavior through provider failure, sleep and network changes are still required before enabling the feature.
+Choose **Disconnect** or **Allow direct access** to release protection. If the client is unavailable, stopping UltimaVLESS VPN in System Settings also restores ordinary network access. Stop the VPN before uninstalling or switching to the proxy build.
+
+**Limits.** Apple always excludes some [system traffic](https://developer.apple.com/documentation/networkextension/routing-your-vpn-network-traffic), including network setup and captive portal negotiation. A disconnected VPN, termination of the extension itself, revoked permission or a reboot can restore direct connectivity. The app checks provider state and withdraws its active indicator if verification fails. This build has no always-on policy across reboot. Signed installation, live packet capture during failover, sleep and recovery on hardware still need verification.
+
+## How it works
+
+- The Electron main process loads `ultima-vpn.node` only from packaged resources. The bridge checks the embedded bundle and host entitlements, activates the extension and manages only the UltimaVLESS VPN profile. It requests `includeAllNetworks` in strict mode with local network exclusion disabled.
+- The provider installs IPv4 and IPv6 default routes and tunnel DNS. It exchanges packets over the public `NEPacketTunnelFlow` interface with [Xray-core 26.11.9](https://github.com/XTLS/Xray-core/blob/v26.11.9/proxy/tun/tun_darwin.go) via a private datagram socket pair. The provider has no proxy or management listeners.
+- The system profile holds the policy and MTU. Server settings travel in memory via `NETunnelProviderSession`. The client rejects raw Xray JSON for this mode. The strict transport pins the first server IP and port, including the first hop of a chain. A server hostname requires a configured numeric DNS resolver supporting HTTPS. Bootstrap lookups occur in the provider while the packet flow is blocked.
+- A successful HTTPS probe through Xray enables forwarding. The client reads counters from the embedded core. A local marker requests verification after a host restart. A surviving protected provider discards the old transport before the client offers recovery.
+
+## Building for direct distribution
+
+Use a Mac with Xcode command line tools, Node 24 with headers, npm and the Go version in `native/macos/core/go.mod`. Install project dependencies with `npm install`. Follow Apple's [provider deployment guide](https://developer.apple.com/documentation/technotes/tn3134-network-extension-provider-deployment) and [Network Extensions entitlement documentation](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.networkextension).
+
+Use a Developer ID Application certificate with its private key in the signing Mac's Keychain. Create Developer ID provisioning profiles for `com.ultima.vless` and `com.ultima.vless.PacketTunnel` under the same team. Both need `packet-tunnel-provider-systemextension`. The host also needs the System Extension installation capability. The app group used as the Mach service prefix is `<TEAM_ID>.com.ultima.vless.vpn`.
+
+| Environment variable | Value |
+| --- | --- |
+| `UV_APPLE_TEAM_ID` | Ten-character Apple team ID |
+| `UV_MAC_IDENTITY` | Certificate holder and team, e.g. `Example Organization (ABCDE12345)`, omitting the Developer ID Application prefix |
+| `UV_MAC_APP_PROFILE` | Absolute path to the host provisioning profile |
+| `UV_MAC_VPN_PROFILE` | Absolute path to the provider provisioning profile |
+| `UV_NOTARY_PROFILE` | Keychain profile for `notarytool`. Required for a notarized distribution archive |
+
+Run `npm run package:mac:vpn -- arm64` or `npm run package:mac:vpn -- x64`. The script downloads the matching proxy binary and geo databases, builds the native code, signs the embedded extension before the app and verifies the signatures. The zip is under `release/<version>/vpn/<arch>/`. Without a notary profile the archive is for local validation only. The command never publishes artifacts.
+
+CI compiles both native targets and runs the socket-pair tests on the runner architecture. It assembles an unsigned application to check bundle layout. It does not install a system extension, configure a VPN, use Apple credentials or sign a release.

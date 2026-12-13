@@ -26,7 +26,7 @@ export class DesktopKillSwitch {
     private readonly marker: () => string,
     private readonly run: RunGuard,
     private readonly elevated: () => Promise<boolean>,
-    private readonly platform: 'Windows' | 'Linux',
+    private readonly platform: 'Windows' | 'Linux' | 'macOS',
     private readonly bootId?: () => string | undefined,
   ) {}
 
@@ -61,6 +61,10 @@ export class DesktopKillSwitch {
     if (result === 'off') this.forget();
   }
 
+  invalidate(): void {
+    if (this.status === 'active') this.state = 'recovery';
+  }
+
   private forget(): void {
     fs.rmSync(this.marker(), { force: true });
     this.state = undefined;
@@ -78,6 +82,15 @@ export class DesktopKillSwitch {
     } catch (error) {
       if (first && error instanceof GuardNotStarted) this.forget();
       else await this.recover();
+      if (this.platform === 'macOS') {
+        throw new Error(
+          'Kill Switch: ' +
+            (error instanceof Error
+              ? error.message
+              : 'macOS VPN authorization failed'),
+          { cause: error },
+        );
+      }
       throw new Error(
         this.platform === 'Linux'
           ? 'Kill Switch: could not block traffic. Check nftables, iproute2, Python 3 and administrator permissions.'
