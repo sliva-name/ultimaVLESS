@@ -12,7 +12,6 @@ export MACOSX_DEPLOYMENT_TARGET=13.0
 export CGO_ENABLED=1
 cd native/macos/core
 go mod verify
-go test -mod=readonly -timeout 90s ./...
 for cpu in "$@"; do
   case "$cpu" in
     arm64) arch=arm64 ;;
@@ -35,3 +34,4 @@ for cpu in "$@"; do
     node -e "const api = require(process.argv[1]); if (api.available || typeof api.request !== 'function') process.exit(1)" "$dest/ultima-vpn.node"
   fi
 done
+go test -mod=readonly -timeout 90s ./...
