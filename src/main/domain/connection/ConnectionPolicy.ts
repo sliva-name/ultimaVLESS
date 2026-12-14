@@ -4,6 +4,7 @@ import { isServerPublicOutboundCompatible } from '@/main/services/configGenerato
 
 export type PolicyDecision =
   | { action: 'switch'; candidates: VlessConfig[] }
+  | { action: 'reconnect' }
   | { action: 'disconnect' }
   | { action: 'none' };
 
@@ -30,6 +31,13 @@ export function createAutoSwitchPolicy(): ConnectionPolicy {
       }
       if (!context.autoSwitchEnabled) {
         return { action: 'disconnect' };
+      }
+
+      if (
+        context.servers.length === 1 &&
+        context.servers[0].uuid === context.server.uuid
+      ) {
+        return { action: 'reconnect' };
       }
 
       const selection = selectAutoSwitchCandidates(

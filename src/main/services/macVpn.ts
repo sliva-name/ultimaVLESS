@@ -4,6 +4,7 @@ import path from 'node:path';
 import { app } from 'electron';
 import { getBinResourcesPath } from '@/main/utils/runtimePaths';
 import type { XrayConfig } from '@/shared/xray-types';
+import { logger } from './LoggerService';
 import { DesktopKillSwitch, type RunGuard } from './DesktopKillSwitch';
 import type { CoreTrafficProbeOptions } from './coreProbe';
 
@@ -358,15 +359,23 @@ export class MacVpnSession {
       if (i && options.gapMs)
         await new Promise((resolve) => setTimeout(resolve, options.gapMs));
       if (revision !== this.revision || options.signal?.aborted) return false;
+      const started = Date.now();
+      const timeout = Math.max(100, Math.min(15000, options.timeoutMs));
       try {
-        const reply = await this.send('probe', this.strict, {
-          timeout: Math.max(100, Math.min(15000, options.timeoutMs)),
-        });
+        const reply = await this.send('probe', this.strict, { timeout });
         if (reply.state === 'running')
           return revision === this.revision && !options.signal?.aborted;
       } catch {
-        /* Retry only through the provider. */
+        // The provider exposes a combined result.
       }
+      if (revision !== this.revision || options.signal?.aborted) return false;
+      logger.warn('TunnelProbe', 'Network Extension HTTPS check failed', {
+        stage: options.stage,
+        attempt: i + 1,
+        attempts: options.attempts,
+        timeoutMs: timeout,
+        durationMs: Date.now() - started,
+      });
     }
     return false;
   }

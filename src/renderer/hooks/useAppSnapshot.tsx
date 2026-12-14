@@ -118,8 +118,8 @@ export function AppSnapshotProvider({ children }: { children: ReactNode }) {
     ) ??
     null;
   const phase = snapshot.session.phase;
-  // `switching` means the tunnel is being torn down or rebuilt — traffic is
-  // not protected. Treat only a verified `connected` phase as connected.
+  // A guard may still block traffic while the tunnel is being rebuilt.
+  // Only a verified session can carry user traffic.
   const isConnected = phase === 'connected';
   const isConnectionBusy = isSessionPhaseInFlight(phase);
   const connectionError = clientError ?? snapshot.session.lastError;
@@ -232,6 +232,7 @@ export function AppSnapshotProvider({ children }: { children: ReactNode }) {
       if (
         isConnected ||
         isConnectionBusy ||
+        snapshot.session.killSwitch ||
         snapshot.pingRefreshInProgress ||
         pingRefreshInFlightRef.current ||
         pingStopInFlightRef.current
@@ -263,6 +264,7 @@ export function AppSnapshotProvider({ children }: { children: ReactNode }) {
     [
       isConnected,
       isConnectionBusy,
+      snapshot.session.killSwitch,
       snapshot.pingRefreshInProgress,
       refreshSnapshot,
     ],

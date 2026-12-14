@@ -39,6 +39,7 @@ export type ConnectionHealthProbeResult =
     };
 
 interface TunnelProbeOptions {
+  stage?: 'periodic' | 'recheck';
   timeoutMs: number;
   attempts: number;
   gapMs: number;
@@ -98,6 +99,8 @@ export async function isHostInternetUnavailable(
   directBlocked = false,
 ): Promise<boolean> {
   if (connectionMode !== 'tun') {
+    // A settings change must not turn a protected recheck into a direct probe.
+    if (directBlocked) return true;
     return !(await probeDirectInternetConnectivity());
   }
   if (platform === 'linux' && directBlocked) {
@@ -168,8 +171,10 @@ export async function runConnectionHealthProbe({
     timeoutMs: tunnelProbe?.timeoutMs ?? 10_000,
     attempts: tunnelProbe?.attempts ?? 3,
     gapMs: tunnelProbe?.gapMs ?? 350,
+    stage: tunnelProbe?.stage,
     signal,
   });
+  signal?.throwIfAborted();
   if (!tunnelOk) {
     const hostOffline = await isHostInternetUnavailable(
       connectionMode,
