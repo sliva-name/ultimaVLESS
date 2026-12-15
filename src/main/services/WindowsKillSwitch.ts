@@ -35,12 +35,17 @@ function windowsBootId() {
   return undefined;
 }
 
-const runNative: RunGuard = async (command, ...args) => {
+async function runNative(
+  signal: AbortSignal,
+  [command, ...args]: Parameters<RunGuard>,
+): Promise<string> {
+  signal.throwIfAborted();
   // Native UAC approvals expire after 90 s inside the WFP transaction.
   // Leave time for the elevated child to finish before ending the launcher.
   const exe = path.join(getBinResourcesPath(), 'ultima-wfp.exe');
   try {
     const { stdout } = await invoke(exe, [command, ...args], {
+      signal,
       windowsHide: true,
       timeout:
         command === 'request-unlock'
@@ -65,20 +70,45 @@ const runNative: RunGuard = async (command, ...args) => {
     }
     throw error;
   }
-};
+}
+
+function unlockNativeSync(): void {
+  // Windows may terminate Electron immediately after session-end returns.
+  // A protected TUN already runs elevated. Never prompt for UAC here.
+  execFileSync(path.join(getBinResourcesPath(), 'ultima-wfp.exe'), ['unlock'], {
+    windowsHide: true,
+    timeout: 2000,
+    stdio: 'ignore',
+  });
+}
 
 export class WindowsKillSwitch extends DesktopKillSwitch {
+  private readonly nativeCommands: AbortController;
+
   constructor(
     marker = () => path.join(app.getPath('userData'), 'wfp-session'),
-    run: RunGuard = runNative,
+    run?: RunGuard,
     elevated = () => isElevatedOnWindows(),
   ) {
+    const nativeCommands = new AbortController();
     super(
       marker,
-      run,
+      run ?? ((...args) => runNative(nativeCommands.signal, args)),
       elevated,
       'Windows',
-      run === runNative ? windowsBootId : undefined,
+      run ? undefined : windowsBootId,
     );
+    this.nativeCommands = nativeCommands;
+  }
+
+  /** Terminal path only. Normal disconnects wait for the serialized queue. */
+  unlockOnExitSync(): void {
+    // A pending attach could otherwise reinstall the block after unlock.
+    // Cancelling a lookup also closes its temporary WFP session.
+    this.nativeCommands.abort();
+    if (!this.status) return;
+    this.invalidate();
+    unlockNativeSync();
+    this.forget();
   }
 }

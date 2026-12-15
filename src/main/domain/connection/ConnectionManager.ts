@@ -561,12 +561,13 @@ export class ConnectionManager extends EventEmitter {
       preserveKillSwitch?: boolean;
     } = {},
   ): Promise<void> {
-    // Cancel is not consent to use the physical network. The idle screen
-    // offers a separate release action, even with no server selected.
+    // A regular Cancel keeps protection. An explicit shutdown policy also
+    // applies while a connect, server switch or recovery is in progress.
     const cancelling =
       this.state.type === 'switching' ||
       this.state.type === 'starting' ||
       (this.state.type === 'connected' && this.healthPolicyArmed);
+    const preserveKillSwitch = options.preserveKillSwitch ?? cancelling;
     this.abortCurrentOperation();
     return this.enqueue(
       () => ({
@@ -583,11 +584,7 @@ export class ConnectionManager extends EventEmitter {
           message: 'Disconnected',
         });
         await this.runtime.stop();
-        if (
-          !cancelling &&
-          !options.preserveKillSwitch &&
-          this.deps.guard?.status
-        ) {
+        if (!preserveKillSwitch && this.deps.guard?.status) {
           await this.deps.guard.unlock();
         }
       },

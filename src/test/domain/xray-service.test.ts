@@ -16,6 +16,7 @@ import { probeTcpPort } from '@/main/services/networkProbe';
 import {
   buildConsoleBreakScript,
   sendConsoleBreak,
+  stopWindowsTunSync,
 } from '@/main/services/xray/windowsConsoleBreak';
 import { findBusyLoopbackPort } from '@/main/services/xray/loopbackPorts';
 import { prepareElevatedCore } from '@/main/services/xray/elevatedCore';
@@ -76,6 +77,7 @@ vi.mock('@/main/services/xray/windowsConsoleBreak', async (importOriginal) => ({
     typeof import('@/main/services/xray/windowsConsoleBreak')
   >()),
   sendConsoleBreak: vi.fn(),
+  stopWindowsTunSync: vi.fn(),
 }));
 
 const XRAY_PID = 4321;
@@ -132,6 +134,7 @@ describe('XrayService on Windows', () => {
     vi.mocked(probeTcpPort).mockImplementation(async () => listenersUp);
     vi.mocked(sendConsoleBreak).mockReset();
     vi.mocked(sendConsoleBreak).mockResolvedValue(true);
+    vi.mocked(stopWindowsTunSync).mockReset();
   });
 
   afterEach(() => {
@@ -148,6 +151,29 @@ describe('XrayService on Windows', () => {
     await vi.advanceTimersByTimeAsync(0);
     await started;
   }
+
+  it.each([true, false])(
+    'stops TUN synchronously on Windows session end (graceful exit %s)',
+    async (graceful) => {
+      const service = new XrayService();
+      await startConnected(service, 'tun');
+      vi.mocked(stopWindowsTunSync).mockReturnValue(graceful);
+      service.stopTunOnExitSync();
+      service.stopTunOnExitSync();
+      expect(stopWindowsTunSync).toHaveBeenCalledExactlyOnceWith(XRAY_PID);
+      if (graceful) expect(child.kill).not.toHaveBeenCalled();
+      else expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+      expect(service.isRunning()).toBe(false);
+    },
+  );
+
+  it('does not send the synchronous TUN signal to a proxy', async () => {
+    const service = new XrayService();
+    await startConnected(service, 'proxy');
+    service.stopTunOnExitSync();
+    expect(stopWindowsTunSync).not.toHaveBeenCalled();
+    expect(child.kill).not.toHaveBeenCalled();
+  });
 
   describe('readiness budget', () => {
     it('waits past 3 s for TUN listeners while Wintun is being created', async () => {

@@ -135,7 +135,9 @@ Disconnect, open **Settings → Mode and network → Kill Switch**, enable it an
 
 This option is off by default. It blocks direct connections across the computer, including LAN access, and suspends split routing. VPN hostnames require a configured resolver that supports DNS over HTTPS. You can also use a server IP and keep the hostname in SNI.
 
-The block survives server switches, failures, cancellation and app exit. Select **Disconnect** while connected or **Allow direct access** after a failure. If the app is unavailable, restart the computer. After reboot, protection starts at the next TUN connection.
+The block survives server switches, failures and cancellation. Select **Disconnect** while connected or **Allow direct access** after a failure. If the app is unavailable, restart the computer. Protection starts again at the next TUN connection.
+
+On Windows, **Quit** in the tray menu stops the tunnel and restores direct access. The client also attempts to release the block when you sign out or shut down Windows. Closing the window simply hides the app in the tray. On Linux, the block remains in place after you quit.
 
 [Windows](docs/windows-kill-switch.md) uses WFP. [Linux](docs/linux-kill-switch.md) requires nftables, iproute2 and Python 3. PolicyKit may ask separately for firewall and Xray permissions. Enable protection only with local access to the machine because it can interrupt SSH. The Linux policy covers local output. Forwarded VM and container traffic is outside its scope.
 

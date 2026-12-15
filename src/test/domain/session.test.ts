@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeServer } from '@/test/factories';
 import { ConnectionManager } from '@/main/domain/connection/ConnectionManager';
+import { disconnectOptionsForQuit } from '@/main/runtime/appLifecycle';
 import { ConnectionOperationAbortedError } from '@/main/domain/connection/abort';
 import {
   activeServerIdFromState,
@@ -111,7 +112,7 @@ function createSession(overrides: Partial<any> = {}) {
 }
 
 describe('session lifecycle', () => {
-  it('keeps WFP after losing the only server, on crash cleanup and app quit, until manual disconnect', async () => {
+  it('keeps WFP after losing the only server, on crash cleanup and during updates', async () => {
     const guard = { status: 'active', unlock: vi.fn() };
     const { session, server, stop, start } = createSession({
       guard,
@@ -130,10 +131,42 @@ describe('session lifecycle', () => {
     await session.handleRuntimeFailure('Xray exited');
     expect(session.getPhase()).toBe('failed');
     expect(stop).toHaveBeenCalled();
-    await session.disconnect({ preserveKillSwitch: true });
+    await session.disconnect(disconnectOptionsForQuit('update', 'win32'));
     expect(guard.unlock).not.toHaveBeenCalled();
     await session.disconnect();
     expect(guard.unlock).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases WFP only after the TUN core has stopped on Windows tray quit', async () => {
+    const guard = { status: 'active', unlock: vi.fn() };
+    const { session, stop, server } = createSession({
+      guard,
+      configService: {
+        getConnectionMode: () => 'tun',
+        getPerformanceSettings: () => ({ tunKillSwitch: true }),
+        clearPendingTunReconnect: vi.fn(),
+        setSelectedServerId: vi.fn(),
+      },
+    });
+    await session.connect(server.uuid);
+    const stopped = Promise.withResolvers<undefined>();
+    stop.mockImplementationOnce(() => stopped.promise);
+    const quit = session.disconnect(disconnectOptionsForQuit('user', 'win32'));
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+    expect(guard.unlock).not.toHaveBeenCalled();
+    stopped.resolve(undefined);
+    await quit;
+    expect(guard.unlock).toHaveBeenCalledOnce();
+    expect(session.getPhase()).toBe('idle');
+  });
+
+  it('releases a parked Windows block on quit even after a failed connection', async () => {
+    const guard = { status: 'recovery', unlock: vi.fn() };
+    const { session } = createSession({ guard });
+    await session.cleanupAfterFailure('offline');
+    expect(guard.unlock).not.toHaveBeenCalled();
+    await session.disconnect(disconnectOptionsForQuit('user', 'win32'));
+    expect(guard.unlock).toHaveBeenCalledOnce();
   });
 
   it('keeps the Kill Switch across exhausted auto-switch candidates', async () => {
@@ -170,37 +203,42 @@ describe('session lifecycle', () => {
     expect(guard.unlock).not.toHaveBeenCalled();
   });
 
-  it('distinguishes cancelling a switch from explicitly allowing direct access', async () => {
-    const guard = { status: 'active', unlock: vi.fn() };
-    const { session, server, switchRuntime } = createSession({
-      guard,
-      configService: {
-        getConnectionMode: () => 'tun',
-        getPerformanceSettings: () => ({ tunKillSwitch: true }),
-        clearPendingTunReconnect: vi.fn(),
-        setSelectedServerId: vi.fn(),
-      },
-    });
-    await session.connect(server.uuid);
-    let finish!: () => void;
-    switchRuntime.mockReturnValue(
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
-    );
-    const switching = session.switchToServer(makeServer({ uuid: 'other' }));
-    await vi.waitFor(() => expect(switchRuntime).toHaveBeenCalled());
-    const cancel = session.disconnect();
-    finish();
-    await expect(switching).rejects.toBeInstanceOf(
-      ConnectionOperationAbortedError,
-    );
-    await cancel;
-    expect(session.getPhase()).toBe('idle');
-    expect(guard.unlock).not.toHaveBeenCalled();
-    await session.disconnect();
-    expect(guard.unlock).toHaveBeenCalledOnce();
-  });
+  it.each(['cancel', 'quit'])(
+    'handles %s during a Windows server switch',
+    async (action) => {
+      const guard = { status: 'active', unlock: vi.fn() };
+      const { session, server, switchRuntime } = createSession({
+        guard,
+        configService: {
+          getConnectionMode: () => 'tun',
+          getPerformanceSettings: () => ({ tunKillSwitch: true }),
+          clearPendingTunReconnect: vi.fn(),
+          setSelectedServerId: vi.fn(),
+        },
+      });
+      await session.connect(server.uuid);
+      const finish = Promise.withResolvers<undefined>();
+      switchRuntime.mockReturnValue(finish.promise);
+      const switching = session.switchToServer(makeServer({ uuid: 'other' }));
+      await vi.waitFor(() => expect(switchRuntime).toHaveBeenCalled());
+      const cancel = session.disconnect(
+        action === 'quit'
+          ? disconnectOptionsForQuit('user', 'win32')
+          : undefined,
+      );
+      finish.resolve(undefined);
+      await expect(switching).rejects.toBeInstanceOf(
+        ConnectionOperationAbortedError,
+      );
+      await cancel;
+      expect(session.getPhase()).toBe('idle');
+      if (action === 'cancel') {
+        expect(guard.unlock).not.toHaveBeenCalled();
+        await session.disconnect();
+      }
+      expect(guard.unlock).toHaveBeenCalledOnce();
+    },
+  );
 
   it('connects through the runtime and arms health probes', async () => {
     const { session, deps, server, start, stop } = createSession();
@@ -407,7 +445,9 @@ describe('session lifecycle', () => {
 
     await session.connect(server.uuid);
     clearPendingTunReconnect.mockClear();
-    await session.disconnect({ preservePendingTunReconnect: true });
+    await session.disconnect(
+      disconnectOptionsForQuit('elevated-relaunch', 'win32'),
+    );
 
     expect(clearPendingTunReconnect).not.toHaveBeenCalled();
     expect(session.getPhase()).toBe('idle');

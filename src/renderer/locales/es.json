@@ -475,7 +475,7 @@
         "tunDegradedLinux": "El enrutamiento TUN de Linux depende actualmente del comportamiento de enrutamiento automático de Xray en lugar de un desmontaje explícito de rutas a nivel de SO.",
         "routingMode": "Modo de enrutamiento: {{mode}}",
         "tunKillSwitch": "Kill Switch",
-        "tunKillSwitchHint": "Protege todo el equipo al iniciar TUN. Bloquea el acceso directo, incluida la red local, y suspende las exclusiones. Los nombres de servidor requieren DNS sobre HTTPS. El bloqueo se mantiene ante fallos, cambios de servidor y al salir. Pulsa Desconectar o reinicia Windows para quitarlo.",
+        "tunKillSwitchHint": "Al iniciar TUN, bloquea el acceso directo a Internet y a la red local y suspende las exclusiones. Los nombres de servidor requieren DNS sobre HTTPS. El bloqueo se mantiene ante fallos, cancelaciones y cambios de servidor. Pulsa Desconectar o elige Salir en la bandeja del sistema para quitarlo.",
         "linuxKillSwitchHint": "En modo TUN bloquea el acceso directo a Internet y a la red local y suspende las exclusiones. Se mantiene tras fallos, cambios de servidor y al salir hasta desconectar manualmente o reiniciar. Requiere permisos de administrador, nftables, iproute2 y Python 3. Los nombres de servidor requieren DNS sobre HTTPS.",
         "killSwitchActive": "Kill Switch activo. El acceso directo está bloqueado hasta que te desconectes manualmente.",
         "killSwitchBlocked": "Kill Switch bloquea Internet. Vuelve a conectarte o permite el acceso directo.",

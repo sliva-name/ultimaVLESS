@@ -107,7 +107,7 @@ export class DesktopKillSwitch {
     if (this.status === 'active') this.state = 'recovery';
   }
 
-  private forget(): void {
+  protected forget(): void {
     fs.rmSync(this.marker(), { force: true });
     this.hasPermits = false;
     this.state = undefined;

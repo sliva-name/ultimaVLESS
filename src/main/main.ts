@@ -16,7 +16,11 @@ import {
   startInstanceActivationService,
   stopInstanceActivationService,
 } from './runtime/instanceActivation';
-import { appLifecycle, type QuitReason } from './runtime/appLifecycle';
+import {
+  appLifecycle,
+  disconnectOptionsForQuit,
+  type QuitReason,
+} from './runtime/appLifecycle';
 import { isElevatedRelaunch } from './runtime/launchArgs';
 import { startupRecovery } from './runtime/startupRecovery';
 import type { AppRecoveryTrigger } from '@/shared/ipc';
@@ -53,6 +57,7 @@ let mainWindow: BrowserWindow | null = null;
 let windowCreation: Promise<BrowserWindow> | null = null;
 let isQuitting = false;
 let isShuttingDown = false;
+let stopWindowsTunSync: (() => void) | undefined;
 /** Set when electron-updater is driving the quit; before-quit must not intercept it. */
 let isQuittingForUpdate = false;
 /** Full initial load (subscription refresh, timers) must run once per app session. */
@@ -110,15 +115,7 @@ function formatUnknownError(error: unknown): string {
 async function stopNetworkStack(reason: QuitReason): Promise<void> {
   const { connectionManager } =
     await import('./domain/connection/ConnectionManager');
-  // Keep the pending TUN reconnect only when this process is handing over
-  // to an elevated replacement after UAC. A normal quit or update must
-  // not leave a stale flag that the next launch would auto-resume.
-  await connectionManager.disconnect({
-    preservePendingTunReconnect: reason === 'elevated-relaunch',
-    // Only an explicit Disconnect may open the network. A quit can also
-    // mean an upgrade, OS shutdown, or privilege hand-off.
-    preserveKillSwitch: true,
-  });
+  await connectionManager.disconnect(disconnectOptionsForQuit(reason));
 }
 
 /**
@@ -637,6 +634,11 @@ async function buildWindow(): Promise<BrowserWindow> {
 
   const { registerIpcHandlers, loadInitialState } =
     await import('./ipc/IpcHandler');
+  if (process.platform === 'win32') {
+    const { registerWindowsSessionEnd } =
+      await import('./runtime/windowsSessionEnd');
+    stopWindowsTunSync = registerWindowsSessionEnd(windowInstance);
+  }
   registerIpcHandlers(windowInstance);
 
   wc.on('did-finish-load', async () => {
@@ -903,6 +905,7 @@ async function performShutdown(reason: QuitReason): Promise<void> {
     await stopNetworkStack(reason);
   } catch (error) {
     logger.error('Main', 'Failed to stop network stack on quit', error);
+    if (reason === 'user') stopWindowsTunSync?.();
   }
   clearUnresponsiveRecoveryTimer();
   if (deferredStartupWorkTimer) {
@@ -939,6 +942,8 @@ function beginShutdown(reason: QuitReason): void {
     logger.warn('Main', 'Forced exit after shutdown timeout', {
       timeoutMs: SHUTDOWN_TIMEOUT_MS,
     });
+    // A stalled lookup or Wintun attach can outlive the disconnect queue.
+    if (reason === 'user') stopWindowsTunSync?.();
     app.exit(0);
   }, SHUTDOWN_TIMEOUT_MS);
 
@@ -996,7 +1001,7 @@ app.on('before-quit', (event) => {
   }
 
   event.preventDefault();
-  // OS session end or a direct app.quit() arrives without a recorded reason.
+  // A direct app.quit() can arrive without a recorded reason.
   appLifecycle.noteExternalQuit('user');
   beginShutdown(appLifecycle.quitReason ?? 'user');
 });

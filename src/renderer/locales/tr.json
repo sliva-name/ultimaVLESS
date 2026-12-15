@@ -471,7 +471,7 @@
         "tunDegradedLinux": "Linux TUN yönlendirmesi şu anda açık işletim sistemi seviyesinde yönlendirme sökümü yerine Xray otomatik yönlendirme davranışına dayanmaktadır.",
         "routingMode": "Yönlendirme modu: {{mode}}",
         "tunKillSwitch": "Kill Switch",
-        "tunKillSwitchHint": "TUN bağlantısı başladığında tüm bilgisayarı korur. Yerel ağ dahil doğrudan erişimi engeller ve istisnaları duraklatır. Sunucu adları için HTTPS destekli DNS gerekir. Hata, sunucu değişimi ve uygulamadan çıkış sonrasında engel devam eder. Kaldırmak için bağlantıyı kesin veya Windows’u yeniden başlatın.",
+        "tunKillSwitchHint": "TUN bağlantısı başladığında internete ve yerel ağa doğrudan erişimi engeller, istisnaları duraklatır. Sunucu adları için HTTPS üzerinden DNS gerekir. Hata, iptal ve sunucu değişiminde engel sürer. Engeli kaldırmak için bağlantıyı kesin veya sistem tepsisinden Çıkış’ı seçin.",
         "linuxKillSwitchHint": "TUN modunda internete ve yerel ağa doğrudan erişimi engeller, istisnaları duraklatır. Hatalarda, sunucu değişiminde ve çıkışta siz bağlantıyı kesene veya bilgisayarı yeniden başlatana kadar sürer. Yönetici izni, nftables, iproute2 ve Python 3 gerekir. Sunucu adları için HTTPS üzerinden DNS gerekir.",
         "killSwitchActive": "Kill Switch açık. Siz bağlantıyı kesene kadar doğrudan erişim engellenir.",
         "killSwitchBlocked": "Kill Switch interneti engelliyor. Yeniden bağlanın veya doğrudan erişime izin verin.",

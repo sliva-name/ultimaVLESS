@@ -27,7 +27,10 @@ import {
 import { prepareElevatedCore, type ElevatedCore } from './xray/elevatedCore';
 import { waitForProcessExit as awaitChildExit } from './xray/waitForProcessExit';
 import { trackOwnedXrayProcess } from './xray/ownedProcesses';
-import { sendConsoleBreak } from './xray/windowsConsoleBreak';
+import {
+  sendConsoleBreak,
+  stopWindowsTunSync,
+} from './xray/windowsConsoleBreak';
 import { findBusyLoopbackPort } from './xray/loopbackPorts';
 import { summarizeStartupFailure } from './xray/startupFailure';
 import { resolveChainVia } from './serverChain';
@@ -627,6 +630,17 @@ export class XrayService extends EventEmitter {
       // within `STOP_TIMEOUT_MS` (`WINDOWS_TUN_STOP_TIMEOUT_MS` for Windows
       // TUN, which is stopped with Ctrl+Break first).
     }
+  }
+
+  /** Give our TUN core a chance to close Wintun before releasing WFP. */
+  public stopTunOnExitSync(): void {
+    const child = this.process;
+    if (!child?.pid || !this.consoleBreakProcesses.has(child)) return;
+    this.expectedExitProcesses.add(child);
+    if (!XrayService.hasExited(child) && !stopWindowsTunSync(child.pid)) {
+      child.kill('SIGKILL');
+    }
+    this.process = null;
   }
 
   /**

@@ -467,7 +467,7 @@
         "tunDegradedLinux": "Linux TUN 路由目前依赖于 Xray 的自动路由行为，而不是显式的操作系统级路由拆除。",
         "routingMode": "路由模式：{{mode}}",
         "tunKillSwitch": "Kill Switch",
-        "tunKillSwitchHint": "从 TUN 开始连接时保护整台电脑。阻止直连和局域网访问，暂停绕过规则。解析服务器名需要支持 HTTPS 的 DNS。故障、切换服务器和退出应用时仍会阻止直连。点击“断开连接”或重启 Windows 可解除。",
+        "tunKillSwitchHint": "从 TUN 开始连接时阻止直连互联网和访问局域网，暂停绕过规则。解析服务器名需要 DNS over HTTPS。发生故障、取消连接或切换服务器时仍会阻止直连。点击“断开连接”或在系统托盘菜单中选择“退出”即可恢复直连。",
         "linuxKillSwitchHint": "在 TUN 模式下阻止直连互联网和局域网，暂停绕过规则。发生故障、切换服务器或退出应用后仍然生效，直到手动断开或重启。需要管理员权限、nftables、iproute2 和 Python 3。解析服务器名需要 DNS over HTTPS。",
         "killSwitchActive": "Kill Switch 已开启。手动断开前阻止直连。",
         "killSwitchBlocked": "Kill Switch 已阻止联网。请重新连接或允许直连。",
