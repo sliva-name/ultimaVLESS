@@ -6,8 +6,10 @@ import { xrayService } from '../services/XrayService';
 import { logger } from '../services/LoggerService';
 import { appLifecycle } from './appLifecycle';
 
-// Called only by the primary instance, after the single-instance handshake.
-export function registerWindowsSessionEnd(window: BrowserWindow): () => void {
+export function registerWindowsSessionEnd(window: BrowserWindow): {
+  stopTunSync: () => void;
+  isUnlockApprovalPending: () => boolean;
+} {
   function stopTunSync(): void {
     const reason = appLifecycle.quitReason;
     if (reason !== null && reason !== 'user') return;
@@ -47,5 +49,10 @@ export function registerWindowsSessionEnd(window: BrowserWindow): () => void {
     if (reasons.includes('close-app')) return;
     stopTunSync();
   });
-  return stopTunSync;
+  return {
+    stopTunSync,
+    isUnlockApprovalPending: () =>
+      desktopKillSwitch instanceof WindowsKillSwitch &&
+      desktopKillSwitch.isUnlockApprovalPending,
+  };
 }

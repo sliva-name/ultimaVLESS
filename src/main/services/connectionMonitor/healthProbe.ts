@@ -7,7 +7,7 @@ import {
   probeDirectInternetConnectivity,
   probeInternetFromLocalAddresses,
 } from '../networkProbe';
-import { TUN_ADDRESS, TUN_INTERFACE_NAME } from '../tunRoute/constants';
+import { TUN_ADDRESS, TUN_INTERFACE_NAME, TUN_IPV6_ADDRESS } from '../tunRoute/constants';
 import { tunRouteService } from '../TunRouteService';
 
 export type ConnectionHealthProbeResult =
@@ -121,16 +121,25 @@ export async function isHostInternetUnavailable(
     );
   }
   const addresses = listHostIpv4Addresses();
-  if (addresses.length === 0) {
-    return true;
+  if (platform === 'win32' && directBlocked) {
+    // A direct probe would hit our own block. Require a route on a current
+    // non-TUN address instead, including on hosts with only IPv6.
+    if (addresses.length) {
+      const uplink = await tunRouteService.getUplinkAddress();
+      if (uplink && addresses.includes(uplink)) return false;
+    }
+    const ipv6Addresses = Object.entries(os.networkInterfaces()).flatMap(
+      ([name, entries]) => name.startsWith(TUN_INTERFACE_NAME) ? [] :
+        (entries ?? []).filter((a) => a.family === 'IPv6' && !a.internal &&
+          !/^fe[89ab]/i.test(a.address) && a.address !== TUN_IPV6_ADDRESS)
+          .map((a) => a.address.toLowerCase()),
+    );
+    if (!ipv6Addresses.length) return true;
+    const uplink = await tunRouteService.getUplinkAddress('IPv6');
+    return !uplink || !ipv6Addresses.includes(uplink.toLowerCase());
   }
+  if (addresses.length === 0) return true;
   if (platform !== 'win32') return false;
-  if (directBlocked) {
-    // WSL can keep an IPv4 address after the last uplink disappears. A direct
-    // probe would hit our own block, so require a route on a current address.
-    const uplink = await tunRouteService.getUplinkAddress();
-    return !uplink || !addresses.includes(uplink);
-  }
   return !(await probeInternetFromLocalAddresses(addresses));
 }
 

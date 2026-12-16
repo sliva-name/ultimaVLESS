@@ -57,7 +57,9 @@ let mainWindow: BrowserWindow | null = null;
 let windowCreation: Promise<BrowserWindow> | null = null;
 let isQuitting = false;
 let isShuttingDown = false;
-let stopWindowsTunSync: (() => void) | undefined;
+let windowsSessionEnd: ReturnType<
+  typeof import('./runtime/windowsSessionEnd').registerWindowsSessionEnd
+> | undefined;
 /** Set when electron-updater is driving the quit; before-quit must not intercept it. */
 let isQuittingForUpdate = false;
 /** Full initial load (subscription refresh, timers) must run once per app session. */
@@ -637,7 +639,7 @@ async function buildWindow(): Promise<BrowserWindow> {
   if (process.platform === 'win32') {
     const { registerWindowsSessionEnd } =
       await import('./runtime/windowsSessionEnd');
-    stopWindowsTunSync = registerWindowsSessionEnd(windowInstance);
+    windowsSessionEnd = registerWindowsSessionEnd(windowInstance);
   }
   registerIpcHandlers(windowInstance);
 
@@ -905,7 +907,7 @@ async function performShutdown(reason: QuitReason): Promise<void> {
     await stopNetworkStack(reason);
   } catch (error) {
     logger.error('Main', 'Failed to stop network stack on quit', error);
-    if (reason === 'user') stopWindowsTunSync?.();
+    if (reason === 'user') windowsSessionEnd?.stopTunSync();
   }
   clearUnresponsiveRecoveryTimer();
   if (deferredStartupWorkTimer) {
@@ -938,14 +940,21 @@ function beginShutdown(reason: QuitReason): void {
   isShuttingDown = true;
   logStartupStep('Shutdown started', { reason });
 
-  const forceExitTimeout = setTimeout(() => {
+  let forceExitTimeout = setTimeout(forceExit, SHUTDOWN_TIMEOUT_MS);
+  function forceExit(): void {
+    if (reason === 'user' && windowsSessionEnd?.isUnlockApprovalPending()) {
+      // The native launcher already bounds the approval wait. Do not abort
+      // it with the shorter general shutdown watchdog.
+      forceExitTimeout = setTimeout(forceExit, 1000);
+      return;
+    }
     logger.warn('Main', 'Forced exit after shutdown timeout', {
       timeoutMs: SHUTDOWN_TIMEOUT_MS,
     });
     // A stalled lookup or Wintun attach can outlive the disconnect queue.
-    if (reason === 'user') stopWindowsTunSync?.();
+    if (reason === 'user') windowsSessionEnd?.stopTunSync();
     app.exit(0);
-  }, SHUTDOWN_TIMEOUT_MS);
+  }
 
   void (async () => {
     try {

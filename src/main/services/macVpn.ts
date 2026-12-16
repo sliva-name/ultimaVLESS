@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { waitForRetry } from '@/main/domain/connection/abort';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { app } from 'electron';
@@ -356,13 +357,27 @@ export class MacVpnSession {
       i < options.attempts && !options.signal?.aborted && this.running;
       i++
     ) {
-      if (i && options.gapMs)
-        await new Promise((resolve) => setTimeout(resolve, options.gapMs));
+      if (i && options.gapMs) {
+        try {
+          if (options.signal) await waitForRetry(options.gapMs, options.signal);
+          else await new Promise((resolve) => setTimeout(resolve, options.gapMs));
+        } catch {
+          return false;
+        }
+      }
       if (revision !== this.revision || options.signal?.aborted) return false;
       const started = Date.now();
       const timeout = Math.max(100, Math.min(15000, options.timeoutMs));
       try {
-        const reply = await this.send('probe', this.strict, { timeout });
+        const signal = options.signal;
+        const aborted = Promise.withResolvers<undefined>();
+        const onAbort = () => aborted.resolve(undefined);
+        signal?.addEventListener('abort', onAbort, { once: true });
+        const reply = await Promise.race([
+          this.send('probe', this.strict, { timeout }),
+          aborted.promise,
+        ]).finally(() => signal?.removeEventListener('abort', onAbort));
+        if (!reply) return false;
         if (reply.state === 'running')
           return revision === this.revision && !options.signal?.aborted;
       } catch {

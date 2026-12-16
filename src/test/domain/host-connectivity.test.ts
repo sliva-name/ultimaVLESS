@@ -50,6 +50,19 @@ afterEach(() => {
 });
 
 describe('host internet check in TUN mode', () => {
+  it('recognizes an IPv6-only uplink without sending a direct probe', async () => {
+    const address = '2001:db8::10';
+    stubInterfaces({
+      Ethernet: [{ ...ipv4(address), family: 'IPv6', scopeid: 0 }],
+    });
+    uplinkAddress.mockResolvedValueOnce(null).mockResolvedValueOnce(address);
+    await expect(isHostInternetUnavailable('tun', 'win32', true)).resolves.toBe(true);
+    await expect(isHostInternetUnavailable('tun', 'win32', true)).resolves.toBe(false);
+    expect(uplinkAddress.mock.calls).toEqual([['IPv6'], ['IPv6']]);
+    expect(uplinkProbe).not.toHaveBeenCalled();
+    expect(probeDirectInternetConnectivity).not.toHaveBeenCalled();
+  });
+
   it('does not misread the Kill Switch as loss of the uplink', async () => {
     stubInterfaces({ Ethernet: [ipv4('192.0.2.10')] });
     uplinkAddress.mockResolvedValue('192.0.2.10');

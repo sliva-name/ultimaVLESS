@@ -84,6 +84,11 @@ function unlockNativeSync(): void {
 
 export class WindowsKillSwitch extends DesktopKillSwitch {
   private readonly nativeCommands: AbortController;
+  private readonly unlockApproval: { pending: boolean };
+
+  get isUnlockApprovalPending(): boolean {
+    return this.unlockApproval.pending;
+  }
 
   constructor(
     marker = () => path.join(app.getPath('userData'), 'wfp-session'),
@@ -91,14 +96,24 @@ export class WindowsKillSwitch extends DesktopKillSwitch {
     elevated = () => isElevatedOnWindows(),
   ) {
     const nativeCommands = new AbortController();
+    const unlockApproval = { pending: false };
     super(
       marker,
-      run ?? ((...args) => runNative(nativeCommands.signal, args)),
+      async (...args) => {
+        const needsApproval = args[0] === 'request-unlock';
+        if (needsApproval) unlockApproval.pending = true;
+        try {
+          return await (run ? run(...args) : runNative(nativeCommands.signal, args));
+        } finally {
+          if (needsApproval) unlockApproval.pending = false;
+        }
+      },
       elevated,
       'Windows',
       run ? undefined : windowsBootId,
     );
     this.nativeCommands = nativeCommands;
+    this.unlockApproval = unlockApproval;
   }
 
   /** Terminal path only. Normal disconnects wait for the serialized queue. */

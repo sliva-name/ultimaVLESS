@@ -86,8 +86,30 @@ describe('Windows session end', () => {
     expect(execFileSync).not.toHaveBeenCalled();
   });
 
+  it('reports pending UAC approval until the asynchronous unlock completes', async () => {
+    const { isUnlockApprovalPending } = registerWindowsSessionEnd(
+      new EventEmitter() as unknown as BrowserWindow,
+    );
+    const started = Promise.withResolvers<void>();
+    const approved = Promise.withResolvers<string>();
+    guard = new WindowsKillSwitch(() => marker, async (command) => {
+      if (command !== 'request-unlock') return 'ok';
+      started.resolve();
+      return approved.promise;
+    }, async () => false);
+    await guard.lock();
+    expect(isUnlockApprovalPending()).toBe(false);
+    const unlocked = guard.unlock();
+    await started.promise;
+    expect(isUnlockApprovalPending()).toBe(true);
+    approved.resolve('ok');
+    await unlocked;
+    expect(isUnlockApprovalPending()).toBe(false);
+    expect(fs.existsSync(marker)).toBe(false);
+  });
+
   it('cancels a stalled helper before the final unlock on quit timeout', async () => {
-    const stopOnTimeout = registerWindowsSessionEnd(
+    const { stopTunSync: stopOnTimeout } = registerWindowsSessionEnd(
       new EventEmitter() as unknown as BrowserWindow,
     );
     guard = new WindowsKillSwitch(() => marker);

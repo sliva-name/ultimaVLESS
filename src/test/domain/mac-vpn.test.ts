@@ -216,6 +216,29 @@ describe('macOS packet provider', () => {
     await guard.unlock();
   });
 
+  it('returns on abort without waiting for a native probe reply', async () => {
+    const { guard, session, request, ops } = setup();
+    await guard.lock();
+    await guard.authorize('allow', server);
+    await session.start(config(), true);
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof request>>>();
+    request.mockReturnValueOnce(pending.promise);
+    const abort = new AbortController();
+    const probe = session.probe({
+      timeoutMs: 500,
+      attempts: 2,
+      gapMs: 200,
+      signal: abort.signal,
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ops().at(-1)).toBe('probe');
+    abort.abort();
+    await expect(probe).resolves.toBe(false);
+    await session.stop();
+    await guard.unlock();
+    pending.reject(new Error('Late provider reply'));
+  });
+
   it('never promotes an unprotected provider to active', async () => {
     const { guard, request, provider } = setup();
     provider.state = 'parked';
