@@ -3,6 +3,7 @@ package com.ultima.vless.core
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -81,6 +82,19 @@ object CoreRuntime {
 
     val isRunning: Boolean get() = session != null
 
+    /** Only the active VPN can report its own system policy on Android 10+. */
+    fun vpnProtection(): JSONObject {
+        val result = JSONObject()
+        val svc = service ?: return result
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || session?.isTun != true) return result
+        return runCatching {
+            val alwaysOn = svc.isAlwaysOn
+            val lockdown = svc.isLockdownEnabled
+            if (service !== svc || session?.isTun != true) return JSONObject()
+            result.put("alwaysOn", alwaysOn).put("lockdown", lockdown)
+        }.getOrElse { JSONObject() }
+    }
+
     /** Nothing runs, waits or is coming up. */
     val isIdle: Boolean get() = session == null && pendingStart.get() == null && !starting
     @Volatile private var starting = false
@@ -133,6 +147,8 @@ object CoreRuntime {
                 Log.w(TAG, "Stored session is unreadable", error)
                 return false
             }
+        // A proxy-only session cannot satisfy a system request for a VPN.
+        if (origin == StartOrigin.ALWAYS_ON && !request.isTun) return false
         start(appContext, request, origin) { error ->
             if (error != null) Log.w(TAG, "Restarting the last session failed", error)
         }

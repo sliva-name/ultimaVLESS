@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { powerShellPath } from '@/main/services/platform/systemBinaries';
 import {
   runProcessWithOutput,
   type CommandOutput,
@@ -43,6 +45,7 @@ const defaultRunner: ConsoleBreakRunner = (command, args) =>
 export function buildConsoleBreakScript(
   pid: number,
   processName: string,
+  waitForExit = false,
 ): string {
   const encodedName = Buffer.from(processName, 'utf8').toString('base64');
   return [
@@ -61,19 +64,48 @@ export function buildConsoleBreakScript(
     '  public static int Send(uint pid, string processName) {',
     '    using (var target = Process.GetProcessById((int)pid)) {',
     '      if (!string.Equals(target.ProcessName, processName, StringComparison.OrdinalIgnoreCase)) return 3;',
+    '      FreeConsole();',
+    '      if (!AttachConsole(pid)) return 4;',
+    '      SetConsoleCtrlHandler(Ignore, true);',
+    '      if (!GenerateConsoleCtrlEvent(1, 0)) return 5;',
+    waitForExit
+      ? '      return target.WaitForExit(1000) ? 0 : 6;'
+      : '      System.Threading.Thread.Sleep(100); return 0;',
     '    }',
-    '    FreeConsole();',
-    '    if (!AttachConsole(pid)) return 4;',
-    '    SetConsoleCtrlHandler(Ignore, true);',
-    '    if (!GenerateConsoleCtrlEvent(1, 0)) return 5;',
-    '    System.Threading.Thread.Sleep(100);',
-    '    return 0;',
     '  }',
     '}',
     "'@",
     `$name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedName}'))`,
     `exit [UltimaConsoleBreak]::Send(${pid}, $name)`,
   ].join('\n');
+}
+
+function powershellArgs(script: string): string[] {
+  return [
+    '-NoLogo',
+    '-NonInteractive',
+    '-NoProfile',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-EncodedCommand',
+    Buffer.from(script, 'utf16le').toString('base64'),
+  ];
+}
+
+/** At session end Electron cannot wait for the child's async close event. */
+export function stopWindowsTunSync(pid: number): boolean {
+  if (process.platform !== 'win32' || !Number.isInteger(pid) || pid <= 0)
+    return false;
+  try {
+    execFileSync(
+      powerShellPath(),
+      powershellArgs(buildConsoleBreakScript(pid, 'xray', true)),
+      { windowsHide: true, timeout: 2000, stdio: 'ignore' },
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -90,15 +122,7 @@ export async function sendConsoleBreak(
   const script = buildConsoleBreakScript(pid, options.processName ?? 'xray');
   const run = options.run ?? defaultRunner;
   try {
-    const output = await run('powershell', [
-      '-NoLogo',
-      '-NonInteractive',
-      '-NoProfile',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-EncodedCommand',
-      Buffer.from(script, 'utf16le').toString('base64'),
-    ]);
+    const output = await run('powershell', powershellArgs(script));
     return output.code === 0;
   } catch {
     return false;

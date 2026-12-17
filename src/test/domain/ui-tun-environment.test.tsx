@@ -23,6 +23,7 @@ import { DnsPage } from '@/renderer/pages/settings/DnsPage';
 import { CorePage } from '@/renderer/pages/settings/CorePage';
 import { ConflictingAppsPanel } from '@/renderer/components/ConflictingAppsPanel';
 import { TunConflictNotice } from '@/renderer/components/TunConflictNotice';
+import { KillSwitchNotice } from '@/renderer/components/KillSwitchNotice';
 import { useModeChange } from '@/renderer/hooks/useModeChange';
 import type { NetworkSettings } from '@/renderer/hooks/useNetworkSettings';
 import type {
@@ -81,8 +82,21 @@ function renderNetworkPage(
   overrides: Partial<PerformanceSettings> = {},
   isConnected = false,
   page: 'network' | 'dns' | 'core' = 'network',
+  platform: 'win32' | 'linux' | 'darwin' = 'win32',
+  signedMac = false,
 ) {
   const electronApi = createElectronApiMock();
+  if (platform !== 'win32') {
+    electronApi.getTunCapabilityStatus.mockResolvedValue({
+      platform,
+      supported: platform === 'linux' || (platform === 'darwin' && signedMac),
+      hasPrivileges: true,
+      privilegeHint: null,
+      unsupportedReason: null,
+      routeMode: null,
+      degradedReason: null,
+    });
+  }
   electronApi.getPerformanceSettings.mockResolvedValue({
     ...DEFAULT_PERFORMANCE_SETTINGS,
     tunOutboundInterface,
@@ -176,6 +190,99 @@ describe('TUN adapter picker', () => {
         'У адаптера «VirtualBox Host-Only Network» нет шлюза по умолчанию — TUN не сможет достучаться через него до сервера.',
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe('Desktop Kill Switch', () => {
+  it('opts into Windows exclusions separately and saves the setting', async () => {
+    const api = renderNetworkPage();
+    const name = 'Разрешить исключения при Kill Switch';
+    const guard = await screen.findByRole('switch', { name: 'Kill Switch' });
+    expect(screen.queryByRole('switch', { name })).toBeNull();
+    fireEvent.click(guard);
+    const split = screen.getByRole('switch', { name });
+    expect(split).not.toBeChecked();
+    fireEvent.click(split);
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() =>
+      expect(api.setPerformanceSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tunKillSwitch: true,
+          windowsKillSwitchExceptions: true,
+        }),
+      ),
+    );
+  });
+  it('offers opt-in protection without Windows adapter settings on Linux', async () => {
+    const api = renderNetworkPage('', {}, false, 'network', 'linux');
+    expect(await screen.findByText(/nftables/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('switch', { name: 'Блокировать утечки DNS' }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Kill Switch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() =>
+      expect(api.setPerformanceSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ tunKillSwitch: true }),
+      ),
+    );
+  });
+  it('offers opt-in protection in the macOS Network Extension build', async () => {
+    const api = renderNetworkPage('', {}, false, 'network', 'darwin', true);
+    expect(
+      await screen.findByText(/Разрешите системное расширение/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: 'Kill Switch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() =>
+      expect(api.setPerformanceSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ tunKillSwitch: true }),
+      ),
+    );
+  });
+  it('explains why a proxy-only macOS build has no toggle', async () => {
+    renderNetworkPage('', {}, false, 'network', 'darwin');
+    expect(await screen.findByText(/macOS.*Kill Switch/)).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Kill Switch' })).toBeNull();
+  });
+  it('opts in explicitly and covers DNS without changing the saved DNS preference', async () => {
+    const api = renderNetworkPage();
+    const toggle = await screen.findByRole('switch', { name: 'Kill Switch' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle);
+    expect(
+      screen.getByRole('switch', { name: 'Блокировать утечки DNS' }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() =>
+      expect(api.setPerformanceSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tunKillSwitch: true,
+          tunBlockDnsLeaks: false,
+        }),
+      ),
+    );
+  });
+  it('offers recovery without a selected server and reports unlock errors', async () => {
+    const api = createElectronApiMock();
+    installElectronApiMock(api);
+    api.disconnect.mockResolvedValue({ ok: false });
+    const session = {
+      ...makeAppSnapshot().session,
+      killSwitch: 'active' as const,
+    };
+    const { rerender } = render(
+      <KillSwitchNotice session={{ ...session, phase: 'switching' }} />,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(<KillSwitchNotice session={{ ...session, phase: 'failed' }} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Разрешить прямой доступ' }),
+    );
+    expect(
+      await screen.findByText(/Не удалось снять блокировку/),
+    ).toBeInTheDocument();
+    expect(api.disconnect).toHaveBeenCalledOnce();
   });
 });
 

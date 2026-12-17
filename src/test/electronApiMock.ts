@@ -167,6 +167,8 @@ export function createElectronApiMock(
       tunMtu: 1400,
       tunDnsQueryStrategy: 'UseIPv4',
       tunBlockDnsLeaks: false,
+      tunKillSwitch: false,
+      windowsKillSwitchExceptions: false,
       bypassDomains: [],
       bypassIps: [],
       routingMode: 'all',

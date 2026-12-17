@@ -43,12 +43,18 @@ import {
   ConnectionOperationAbortedError,
   isConnectionOperationCancelled,
   throwIfAborted,
+  waitForRetry,
 } from './abort';
 import {
   createAutoSwitchPolicy,
   type ConnectionPolicy,
+  type PolicyDecision,
 } from './ConnectionPolicy';
 import { SessionPolicyState } from './SessionPolicyState';
+import { desktopKillSwitch } from '@/main/services/killSwitch';
+import { macVpn } from '@/main/services/macVpn';
+import type { DesktopKillSwitch } from '@/main/services/DesktopKillSwitch';
+import { resolveChainVia } from '@/main/services/serverChain';
 import type { ServerRepository } from '@/main/domain/server/ServerRepository';
 import { getServerRepository } from '@/main/infrastructure/persistence/ElectronServerRepository';
 import { isSameServerIdentity } from '@/shared/serverIdentity';
@@ -59,6 +65,14 @@ import {
   lastErrorFromState,
   type ConnectionState,
 } from './ConnectionState';
+
+interface RecoveryPlan {
+  event: HealthFailureEvent;
+  action: Exclude<PolicyDecision, { action: 'none' }>;
+  mode: ConnectionMode;
+  protectedTun: boolean;
+  stopped: boolean;
+}
 
 interface ConnectionManagerDeps {
   app: {
@@ -86,6 +100,10 @@ interface ConnectionManagerDeps {
   serverRepository?: ServerRepository;
   policy?: ConnectionPolicy;
   isHostOffline?: (mode: ConnectionMode) => boolean | Promise<boolean>;
+  guard?: Pick<
+    DesktopKillSwitch,
+    'status' | 'lock' | 'unlock' | 'authorize' | 'resolve' | 'recover'
+  >;
 }
 
 export class ConnectionManagerRelaunchError extends Error {
@@ -153,6 +171,7 @@ export class ConnectionManager extends EventEmitter {
       routeService: tunRouteService,
       coreService: xrayService,
       recoveryGate: startupRecovery,
+      guard: desktopKillSwitch,
     },
   ) {
     super();
@@ -172,7 +191,14 @@ export class ConnectionManager extends EventEmitter {
       createConnectionRuntime({
         xray: deps.coreService,
         proxy: createProxyNetworkRuntime(deps.proxyService),
-        tun: createTunNetworkRuntime(deps.routeService, deps.configService),
+        tun: createTunNetworkRuntime(
+          deps.routeService,
+          deps.configService,
+          process.platform,
+          deps.guard,
+          resolveChainVia,
+        ),
+        guard: deps.guard,
         validator: createRuntimeValidator({
           getXrayHealthStatus: () => deps.coreService.getHealthStatus(),
         }),
@@ -185,6 +211,16 @@ export class ConnectionManager extends EventEmitter {
 
   public getPhase(): SessionPhase {
     return connectionStateToSessionPhase(this.state);
+  }
+
+  public getKillSwitchStatus() {
+    return this.deps.guard?.status;
+  }
+
+  public async recoverKillSwitch(): Promise<void> {
+    if (!this.deps.guard?.status) return;
+    await this.deps.guard.recover();
+    this.emit('policy-changed');
   }
 
   public getLastError(): string | null {
@@ -253,6 +289,9 @@ export class ConnectionManager extends EventEmitter {
   }
 
   private abortCurrentOperation(): void {
+    // Invalidate a pending recheck immediately, before the next queued
+    // operation gets a chance to update the visible phase.
+    this.nextGeneration();
     if (this.autoSwitchTimer) {
       clearTimeout(this.autoSwitchTimer);
       this.autoSwitchTimer = null;
@@ -262,9 +301,15 @@ export class ConnectionManager extends EventEmitter {
   }
 
   private buildSpec(server: VlessConfig): ConnectionSpec {
+    const mode = this.deps.configService.getConnectionMode();
+    const protectTun =
+      mode === 'tun' &&
+      this.deps.guard &&
+      this.deps.configService.getPerformanceSettings().tunKillSwitch;
     return {
       server,
-      mode: this.deps.configService.getConnectionMode(),
+      mode,
+      ...(protectTun ? { protectTun: true } : {}),
       ports: this.deps.constants.ports,
     };
   }
@@ -291,7 +336,11 @@ export class ConnectionManager extends EventEmitter {
     if (this.deps.isHostOffline) {
       return this.deps.isHostOffline(mode);
     }
-    return isHostInternetUnavailable(mode);
+    return isHostInternetUnavailable(
+      mode,
+      process.platform,
+      !!this.getKillSwitchStatus(),
+    );
   }
 
   private retargetSwitch(toId: string): void {
@@ -333,6 +382,7 @@ export class ConnectionManager extends EventEmitter {
         const result = await task(abort.signal);
         throwIfAborted(abort.signal);
         if (inFlight.type === 'stopping') {
+          this.healthPolicyArmed = false;
           this.transitionTo(
             inFlight.outcome === 'failed'
               ? {
@@ -506,8 +556,18 @@ export class ConnectionManager extends EventEmitter {
   }
 
   public disconnect(
-    options: { preservePendingTunReconnect?: boolean } = {},
+    options: {
+      preservePendingTunReconnect?: boolean;
+      preserveKillSwitch?: boolean;
+    } = {},
   ): Promise<void> {
+    // A regular Cancel keeps protection. An explicit shutdown policy also
+    // applies while a connect, server switch or recovery is in progress.
+    const cancelling =
+      this.state.type === 'switching' ||
+      this.state.type === 'starting' ||
+      (this.state.type === 'connected' && this.healthPolicyArmed);
+    const preserveKillSwitch = options.preserveKillSwitch ?? cancelling;
     this.abortCurrentOperation();
     return this.enqueue(
       () => ({
@@ -524,6 +584,9 @@ export class ConnectionManager extends EventEmitter {
           message: 'Disconnected',
         });
         await this.runtime.stop();
+        if (!preserveKillSwitch && this.deps.guard?.status) {
+          await this.deps.guard.unlock();
+        }
       },
     );
   }
@@ -611,15 +674,16 @@ export class ConnectionManager extends EventEmitter {
   }
 
   public async handleHealthFailure(event: HealthFailureEvent): Promise<void> {
-    if (this.state.type !== 'connected' || this.healthPolicyArmed) {
+    if (
+      this.state.type !== 'connected' ||
+      this.healthPolicyArmed ||
+      this.state.serverId !== event.server.uuid
+    )
       return;
-    }
     this.healthPolicyArmed = true;
+    const mode = this.state.mode;
+    const protectedTun = !!this.getKillSwitchStatus();
     this.policyState.pruneExpired();
-    if (event.blocking) {
-      this.policyState.markBlocked(event.server.uuid);
-      this.emit('policy-changed');
-    }
     const decision = this.policy.onHealthFailure({
       server: event.server,
       reason: event.reason,
@@ -628,16 +692,23 @@ export class ConnectionManager extends EventEmitter {
       servers: this.servers.list(),
       blockedServerIds: new Set(this.policyState.getBlockedServerIds()),
     });
-
-    if (decision.action === 'switch') {
-      if (!this.scheduleAutoSwitch(decision.candidates, event.server)) {
-        if (!this.autoSwitchTimer) {
-          this.healthPolicyArmed = false;
-        }
-      }
+    if (decision.action === 'none') {
+      this.healthPolicyArmed = false;
       return;
     }
-    if (decision.action === 'disconnect') {
+    if (
+      event.blocking &&
+      !event.tunnelProbe &&
+      decision.action !== 'reconnect'
+    ) {
+      this.policyState.markBlocked(event.server.uuid);
+      this.emit('policy-changed');
+    }
+    // A dead process has no transport to recheck. Clean up its remaining
+    // routes and permits before scheduling a new start under the same guard.
+    const stopped = decision.action === 'reconnect' && !!event.runtimeStopped;
+    if (stopped || (decision.action === 'disconnect' && !event.tunnelProbe)) {
+      const expected = this.generation + 1;
       try {
         await this.cleanupAfterFailure(event.reason);
       } catch (error) {
@@ -646,12 +717,19 @@ export class ConnectionManager extends EventEmitter {
           'Cleanup after health failure failed',
           error,
         );
-      } finally {
-        this.healthPolicyArmed = false;
+        return;
       }
-      return;
+      if (this.generation !== expected) return;
+      this.healthPolicyArmed = stopped;
+      if (!stopped) return;
     }
-    this.healthPolicyArmed = false;
+    this.scheduleRecovery({
+      event,
+      action: decision,
+      mode,
+      protectedTun,
+      stopped,
+    });
   }
 
   public async handleRuntimeFailure(
@@ -675,55 +753,189 @@ export class ConnectionManager extends EventEmitter {
       server,
       reason,
       blocking: true,
+      runtimeStopped: !this.deps.coreService.isRunning(),
     });
   }
 
-  private scheduleAutoSwitch(
-    candidates: VlessConfig[],
-    from: VlessConfig,
-  ): boolean {
-    if (this.autoSwitchTimer || this.state.type === 'switching') {
-      return false;
-    }
-    logger.info('ConnectionManager', 'Scheduling auto-switch', {
-      from: from.name,
-      candidateCount: candidates.length,
+  private scheduleRecovery(plan: RecoveryPlan): void {
+    const { action, stopped, mode, protectedTun } = plan;
+    const generation = this.generation;
+    logger.info('ConnectionManager', 'Scheduling connection recovery', {
+      action: action.action,
+      stopped,
+      mode,
+      protectedTun,
+      delayMs: CONNECTION_MONITOR_TIMING.autoSwitchDelayMs,
+      candidates: action.action === 'switch' ? action.candidates.length : 0,
     });
     this.autoSwitchTimer = setTimeout(() => {
       this.autoSwitchTimer = null;
-      void this.runAutoSwitch(candidates, from).finally(() => {
-        this.healthPolicyArmed = false;
-      });
+      void this.confirmRecovery(plan, generation)
+        .catch((error) => {
+          if (!isConnectionOperationCancelled(error))
+            logger.error(
+              'ConnectionManager',
+              'Connection recovery failed',
+              error,
+            );
+        })
+        .finally(() => {
+          if (generation === this.generation) this.healthPolicyArmed = false;
+        });
     }, CONNECTION_MONITOR_TIMING.autoSwitchDelayMs);
-    return true;
+  }
+
+  private async confirmRecovery(
+    plan: RecoveryPlan,
+    generation: number,
+  ): Promise<void> {
+    const { event, action, mode, protectedTun, stopped } = plan;
+    if (generation !== this.generation) return;
+    if (stopped) {
+      if (this.state.type !== 'failed') return;
+    } else {
+      if (this.state.type !== 'connected') return;
+      const recheck =
+        await this.deps.connectionMonitorService.recheckBeforeSwitch();
+      if (this.state.type !== 'connected' || this.generation !== generation)
+        return;
+      if (recheck !== 'still-failing') {
+        this.policyState.unblock(event.server.uuid);
+        this.emit('policy-changed');
+        logger.info('ConnectionManager', 'Recovery called off', {
+          reason: recheck,
+        });
+        return;
+      }
+    }
+    if (action.action === 'reconnect' && this.getAutoSwitchingEnabled()) {
+      // Read the live id again after a catalog refresh. Never fall back to
+      // an unrelated profile or to a less restrictive network mode.
+      const id =
+        this.state.type === 'connected'
+          ? this.state.serverId
+          : event.server.uuid;
+      await this.reconnectSingle(id, mode, protectedTun);
+      return;
+    }
+    if (event.tunnelProbe) {
+      this.policyState.markBlocked(event.server.uuid);
+      this.emit('policy-changed');
+    }
+    if (action.action === 'switch' && this.getAutoSwitchingEnabled()) {
+      await this.runAutoSwitch(action.candidates, event.server);
+    } else if (!stopped) {
+      await this.cleanupAfterFailure(event.reason);
+    }
+  }
+
+  private reconnectSingle(
+    serverId: string,
+    mode: ConnectionMode,
+    protectedTun: boolean,
+  ): Promise<void> {
+    const monitor = this.deps.connectionMonitorService;
+    return this.enqueue(
+      () => ({
+        type: 'switching',
+        from: serverId,
+        to: serverId,
+        mode,
+        generation: this.nextGeneration(),
+      }),
+      async (signal) => {
+        const { reconnectDelaysMs, reconnectOfflinePollMs } =
+          CONNECTION_MONITOR_TIMING;
+        try {
+          for (const [index, delayMs] of reconnectDelaysMs.entries()) {
+            const attempt = index + 1;
+            logger.info(
+              'ConnectionManager',
+              'Single server reconnect scheduled',
+              { attempt, delayMs, mode, protectedTun },
+            );
+            if (delayMs) await waitForRetry(delayMs, signal);
+            throwIfAborted(signal);
+            let waiting = false;
+            for (;;) {
+              throwIfAborted(signal);
+              if (!this.getAutoSwitchingEnabled())
+                throw new Error('Automatic recovery disabled');
+              if (
+                this.deps.configService.getConnectionMode() !== mode ||
+                (protectedTun && !this.getKillSwitchStatus())
+              )
+                throw new Error('VPN policy changed during automatic recovery');
+              if (!(await this.hostIsOffline())) break;
+              if (!waiting)
+                logger.info(
+                  'ConnectionManager',
+                  'Waiting for uplink before reconnect',
+                  { attempt },
+                );
+              waiting = true;
+              await waitForRetry(reconnectOfflinePollMs, signal);
+            }
+            throwIfAborted(signal);
+            const id =
+              this.state.type === 'switching' ? this.state.to : serverId;
+            const candidate = this.getServer(id);
+            const spec = this.buildSpec(candidate);
+            if (spec.mode !== mode || (protectedTun && !spec.protectTun))
+              throw new Error('VPN policy changed during automatic recovery');
+            monitor.notifySwitching(candidate, candidate.name);
+            const start = Date.now();
+            try {
+              // switch() re-locks before teardown and validates through the
+              // replacement core before returning. Never call disconnect().
+              await this.runtime.switch(spec, signal);
+            } catch (error) {
+              throwIfAborted(signal);
+              if (isConnectionOperationCancelled(error)) throw error;
+              logger.warn(
+                'ConnectionManager',
+                'Single server reconnect failed',
+                {
+                  attempt,
+                  durationMs: Date.now() - start,
+                  killSwitch: this.getKillSwitchStatus() ?? 'off',
+                  reason:
+                    error instanceof Error ? error.message : 'Unknown error',
+                },
+              );
+              if (
+                this.getKillSwitchStatus() === 'recovery' ||
+                index + 1 === reconnectDelaysMs.length
+              )
+                throw error;
+              continue;
+            }
+            throwIfAborted(signal);
+            this.policyState.unblock(serverId);
+            this.policyState.unblock(candidate.uuid);
+            this.deps.configService.setSelectedServerId(candidate.uuid);
+            monitor.startMonitoring(candidate);
+            this.emit('policy-changed');
+            logger.info('ConnectionManager', 'Single server reconnected', {
+              attempt,
+              durationMs: Date.now() - start,
+            });
+            return;
+          }
+        } catch (error) {
+          throwIfAborted(signal);
+          if (!isConnectionOperationCancelled(error)) await this.runtime.stop();
+          throw error;
+        }
+      },
+    );
   }
 
   private async runAutoSwitch(
     candidates: VlessConfig[],
     from: VlessConfig,
   ): Promise<void> {
-    if (this.state.type !== 'connected') {
-      return;
-    }
     const monitor = this.deps.connectionMonitorService;
-    const generation = this.generation;
-    const recheck = await monitor.recheckBeforeSwitch();
-    // Any connect/disconnect/switch meanwhile owns the session now.
-    if (this.state.type !== 'connected' || this.generation !== generation) {
-      return;
-    }
-    if (recheck !== 'still-failing') {
-      this.policyState.unblock(from.uuid);
-      this.emit('policy-changed');
-      logger.info('ConnectionManager', 'Auto-switch called off', {
-        server: from.name,
-        reason:
-          recheck === 'recovered'
-            ? 'current server answers again'
-            : 'host internet unavailable',
-      });
-      return;
-    }
     try {
       await this.enqueue(
         () => ({
@@ -802,3 +1014,19 @@ export class ConnectionManager extends EventEmitter {
 }
 
 export const connectionManager = new ConnectionManager();
+macVpn?.configure(
+  () => configService.getPerformanceSettings().tunMtu,
+  () => {
+    connectionManager.emit('policy-changed');
+    // A provider stopped in System Settings is a local failure. Don't mark
+    // a healthy server blocked or try to bypass the user's OS decision.
+    if (connectionManager.getPhase() === 'connected') {
+      connectionMonitorService.pauseProbes();
+      void connectionManager
+        .cleanupAfterFailure('macOS VPN session lost')
+        .catch((error) =>
+          logger.error('ConnectionManager', 'macOS VPN cleanup failed', error),
+        );
+    }
+  },
+);

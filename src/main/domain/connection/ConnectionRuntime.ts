@@ -13,6 +13,8 @@ import { throwIfAborted } from './abort';
 import type { ConnectionSpec } from './ConnectionSpec';
 import type { NetworkModeRuntime } from './NetworkModeRuntime';
 import type { RuntimeValidator } from './RuntimeValidator';
+import type { DesktopKillSwitch } from '@/main/services/DesktopKillSwitch';
+import { macVpn } from '@/main/services/macVpn';
 
 export interface RuntimeStatus {
   xrayRunning: boolean;
@@ -27,6 +29,7 @@ export interface XrayRuntime {
     options?: XrayStartOptions,
   ): Promise<void>;
   stop(): void;
+  awaitPendingStop?(): Promise<void>;
   isRunning(): boolean;
   startStaging?(
     server: ConnectionSpec['server'],
@@ -35,6 +38,7 @@ export interface XrayRuntime {
   ): Promise<void>;
   abortStaging?(): void | Promise<void>;
   getActivePorts?(): RuntimePorts;
+  getActivePid?(): number | undefined;
 }
 
 /**
@@ -53,6 +57,8 @@ export function createConnectionRuntime(deps: {
   proxy: NetworkModeRuntime;
   tun: NetworkModeRuntime;
   validator?: RuntimeValidator;
+  guard?: Pick<DesktopKillSwitch, 'lock' | 'status'> &
+    Partial<Pick<DesktopKillSwitch, 'park'>>;
 }): ConnectionRuntime {
   let activeMode: ConnectionMode | null = null;
   let activePorts: RuntimePorts = { ...PRIMARY_RUNTIME_PORTS };
@@ -66,6 +72,34 @@ export function createConnectionRuntime(deps: {
   const engaged: Record<ConnectionMode, boolean> = { proxy: false, tun: false };
 
   const xray = deps.xray as XrayRuntime;
+
+  // Keep the system block independent of Xray's lifetime. Neither failed
+  // validation, cancellation nor exhausting the candidates releases it.
+  async function protect(
+    spec: ConnectionSpec,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (spec.protectTun) {
+      if (!deps.guard || spec.mode !== 'tun')
+        throw new Error('Kill Switch unavailable');
+      await deps.guard.lock(signal);
+    } else if (deps.guard?.status) {
+      throw new Error(
+        'Kill Switch: release the network block before connecting without protection.',
+      );
+    }
+  }
+
+  async function stopCore(): Promise<void> {
+    xray.stop();
+    if (deps.guard?.status || macVpn) {
+      await xray.awaitPendingStop?.();
+      if (xray.isRunning())
+        throw new Error(
+          'Kill Switch: waiting for Xray to stop. Retry disconnect.',
+        );
+    }
+  }
 
   const networkFor = (mode: ConnectionMode): NetworkModeRuntime =>
     mode === 'tun' ? deps.tun : deps.proxy;
@@ -84,7 +118,19 @@ export function createConnectionRuntime(deps: {
   }
 
   async function tearDown(): Promise<void> {
-    xray.stop();
+    try {
+      await stopCore();
+    } finally {
+      // A failed park must not suppress a requested explicit unlock. Preserve
+      // the recovery marker and report the failure for a retry.
+      await deps.guard?.park?.().catch((error) => {
+        logger.error(
+          'ConnectionRuntime',
+          'Failed to clear temporary VPN permissions',
+          error,
+        );
+      });
+    }
     await deactivateNetwork(false);
     activeMode = null;
     activePorts = { ...PRIMARY_RUNTIME_PORTS };
@@ -112,7 +158,7 @@ export function createConnectionRuntime(deps: {
       throw error;
     }
     throwIfAborted(signal);
-    await network.activate(prepared);
+    await network.activate(prepared, xray.getActivePid?.());
     throwIfAborted(signal);
     if (options.validate && deps.validator) {
       const ok = await deps.validator.validate(spec, signal);
@@ -177,6 +223,7 @@ export function createConnectionRuntime(deps: {
 
   return {
     async start(spec: ConnectionSpec, signal?: AbortSignal): Promise<void> {
+      if (spec.protectTun || deps.guard?.status) await protect(spec, signal);
       await tearDown();
       try {
         await bringUp(spec, signal, { validate: false });
@@ -191,6 +238,7 @@ export function createConnectionRuntime(deps: {
     },
 
     async switch(spec: ConnectionSpec, signal?: AbortSignal): Promise<void> {
+      if (spec.protectTun || deps.guard?.status) await protect(spec, signal);
       const canStage =
         spec.mode === 'proxy' &&
         activeMode === 'proxy' &&
@@ -214,7 +262,7 @@ export function createConnectionRuntime(deps: {
       }
 
       const keepProxy = activeMode === 'proxy' && spec.mode === 'proxy';
-      xray.stop();
+      await stopCore();
       await deactivateNetwork(keepProxy);
       try {
         await bringUp(spec, signal, { validate: true });

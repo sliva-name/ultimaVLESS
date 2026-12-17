@@ -1,10 +1,33 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AppLifecycle } from '@/main/runtime/appLifecycle';
+import {
+  AppLifecycle,
+  disconnectOptionsForQuit,
+} from '@/main/runtime/appLifecycle';
 import { StartupRecoveryCoordinator } from '@/main/runtime/startupRecovery';
 import { isElevatedRelaunch } from '@/main/runtime/launchArgs';
 import { RELAUNCH_ARG } from '@/shared/constants';
 
 describe('AppLifecycle', () => {
+  it('only releases the guard for a Windows user quit and only resumes TUN after elevation', () => {
+    expect(disconnectOptionsForQuit('user', 'win32')).toEqual({
+      preserveKillSwitch: false,
+      preservePendingTunReconnect: false,
+    });
+    expect(disconnectOptionsForQuit('elevated-relaunch', 'win32')).toEqual({
+      preserveKillSwitch: true,
+      preservePendingTunReconnect: true,
+    });
+    expect(disconnectOptionsForQuit('update', 'win32')).toEqual({
+      preserveKillSwitch: true,
+      preservePendingTunReconnect: false,
+    });
+    for (const platform of ['darwin', 'linux'] as const) {
+      expect(
+        disconnectOptionsForQuit('user', platform).preserveKillSwitch,
+      ).toBe(true);
+    }
+  });
+
   it('records the reason, notifies listeners, then quits', () => {
     const quitApp = vi.fn();
     const lifecycle = new AppLifecycle(quitApp);

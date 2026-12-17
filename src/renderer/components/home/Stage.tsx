@@ -106,6 +106,7 @@ export const Stage: React.FC<StageProps> = ({
   const now = useNow(5_000);
 
   const connected = phase === 'connected';
+  const reconnecting = phase === 'switching' && snapshot.servers.length === 1;
   const inFlight = isSessionPhaseInFlight(phase);
   const tun = connectionMode === 'tun';
   const error = inFlight || connected ? null : connectionError;
@@ -130,9 +131,9 @@ export const Stage: React.FC<StageProps> = ({
         };
       case 'switching':
         return {
-          label: t('dial.switching'),
-          sub: t('dial.subSwitching'),
-          aria: t('dial.ariaCancelSwitch'),
+          label: t(reconnecting ? 'dial.reconnecting' : 'dial.switching'),
+          sub: t(reconnecting ? 'dial.sameServer' : 'dial.subSwitching'),
+          aria: t(reconnecting ? 'dial.ariaCancel' : 'dial.ariaCancelSwitch'),
         };
       case 'disconnecting':
         return {
@@ -171,29 +172,37 @@ export const Stage: React.FC<StageProps> = ({
         ? t(tun ? 'settings.network.tunDesc' : 'settings.network.proxyDesc')
         : t('status.selectServer')
       : phase === 'switching'
-        ? t('status.cancelSwitchHint')
+        ? t(
+            reconnecting
+              ? 'status.cancelReconnectHint'
+              : 'status.cancelSwitchHint',
+          )
         : phase === 'disconnecting'
           ? t('status.disconnectingHint')
           : '';
 
-  const routingSummary = routing
-    ? [
-        t(
-          routing.routingMode === 'sites'
-            ? 'home.routingSites'
-            : routing.routingMode === 'apps'
-              ? 'home.routingApps'
-              : 'home.routingAll',
-        ),
-        routing.bypassDomains.length + routing.bypassIps.length > 0
-          ? t('count.exclusions', {
-              count: routing.bypassDomains.length + routing.bypassIps.length,
-            })
-          : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : null;
+  const routingSummary =
+    session.killSwitch === 'active'
+      ? t('home.routingAll')
+      : routing
+        ? [
+            t(
+              routing.routingMode === 'sites'
+                ? 'home.routingSites'
+                : routing.routingMode === 'apps'
+                  ? 'home.routingApps'
+                  : 'home.routingAll',
+            ),
+            routing.bypassDomains.length + routing.bypassIps.length > 0
+              ? t('count.exclusions', {
+                  count:
+                    routing.bypassDomains.length + routing.bypassIps.length,
+                })
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : null;
 
   return (
     <div className="flex-[1_0_auto] flex flex-col items-center justify-center gap-5 p-8">
@@ -228,7 +237,13 @@ export const Stage: React.FC<StageProps> = ({
 
       {selectedServer && (
         <div className="-mt-1 flex flex-wrap justify-center gap-2">
-          <PingBadge server={selectedServer} large />
+          {session.killSwitch && selectedServer.ping == null ? (
+            <span className="self-center text-xs text-fg3">
+              {t('servers.pingPaused')}
+            </span>
+          ) : (
+            <PingBadge server={selectedServer} large />
+          )}
           <button
             type="button"
             onClick={() => setDetailsServer(selectedServer)}

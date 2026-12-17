@@ -1,6 +1,7 @@
 import net from 'net';
 import tls from 'tls';
 import http from 'http';
+import { logger } from './LoggerService';
 
 export async function probeTcpPort(
   port: number,
@@ -102,20 +103,40 @@ export const CONNECTIVITY_TARGETS: readonly { host: string; path: string }[] = [
   { host: 'www.msftncsi.com', path: '/ncsi.txt' },
 ];
 
+interface TargetResult {
+  target: string;
+  durationMs: number;
+  status?: number;
+  errorCode?: string;
+}
+
 function probeHttpThroughProxyOnce(
   proxyPort: number,
   proxyHost: string,
   timeoutMs: number,
   targetHost: string,
   targetPath: string,
-  signal?: AbortSignal,
+  signal: AbortSignal,
   headers: Record<string, string> = {},
-): Promise<boolean> {
-  if (signal?.aborted) {
-    return Promise.resolve(false);
-  }
+): Promise<TargetResult> {
+  const started = Date.now();
   return new Promise((resolve) => {
     let settled = false;
+    const finish = (status?: number, errorCode?: string) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      resolve({
+        target: targetHost,
+        durationMs: Date.now() - started,
+        status,
+        errorCode,
+      });
+    };
+    const onAbort = () => {
+      finish(undefined, 'ABORTED');
+      req.destroy();
+    };
     const req = http.request({
       host: proxyHost,
       port: proxyPort,
@@ -129,88 +150,80 @@ function probeHttpThroughProxyOnce(
       },
     });
 
-    const onAbort = () => {
-      req.destroy();
-      finish(false);
-    };
-
-    const finish = (result: boolean) => {
-      if (settled) return;
-      settled = true;
-      signal?.removeEventListener('abort', onAbort);
-      resolve(result);
-    };
-
-    signal?.addEventListener('abort', onAbort, { once: true });
+    signal.addEventListener('abort', onAbort, { once: true });
     req.setTimeout(timeoutMs, () => {
+      finish(undefined, 'TIMEOUT');
       req.destroy();
-      finish(false);
     });
-
     req.once('response', (res) => {
-      res.resume(); // drain the body
-      const status = res.statusCode || 0;
-      finish(status >= 200 && status < 400);
+      res.resume();
+      finish(res.statusCode || 0);
     });
-
-    req.once('error', () => finish(false));
+    req.once('error', (err: NodeJS.ErrnoException) => {
+      // Only a short system error code may cross the diagnostics boundary.
+      // Messages, request headers and response bodies can contain secrets.
+      finish(
+        undefined,
+        err.code && /^[A-Z0-9_]{1,48}$/.test(err.code)
+          ? err.code
+          : 'REQUEST_ERROR',
+      );
+    });
     req.end();
   });
 }
 
-function probeHttpThroughProxyAny(
+async function probeHttpThroughProxyAny(
   proxyPort: number,
   proxyHost: string,
   timeoutMs: number,
+  attempt: number,
+  attempts: number,
+  stage: string,
   signal?: AbortSignal,
   headers?: Record<string, string>,
 ): Promise<boolean> {
-  if (signal?.aborted) {
-    return Promise.resolve(false);
-  }
-  return new Promise((resolve) => {
-    let pending = CONNECTIVITY_TARGETS.length;
-    let resolved = false;
-
-    const onAbort = () => {
-      if (resolved) return;
-      resolved = true;
-      resolve(false);
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-
-    for (const target of CONNECTIVITY_TARGETS) {
-      probeHttpThroughProxyOnce(
-        proxyPort,
-        proxyHost,
-        timeoutMs,
-        target.host,
-        target.path,
-        signal,
-        headers,
-      ).then((res) => {
-        if (resolved) return;
-        if (res) {
-          resolved = true;
-          signal?.removeEventListener('abort', onAbort);
-          resolve(true);
-        } else {
-          pending--;
-          if (pending === 0) {
-            signal?.removeEventListener('abort', onAbort);
-            resolve(false);
-          }
+  if (signal?.aborted) return false;
+  const round = new AbortController();
+  const onAbort = () => round.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const results: TargetResult[] = [];
+  let ok = false;
+  try {
+    await Promise.all(
+      CONNECTIVITY_TARGETS.map(async ({ host, path }) => {
+        const result = await probeHttpThroughProxyOnce(
+          proxyPort,
+          proxyHost,
+          timeoutMs,
+          host,
+          path,
+          round.signal,
+          headers,
+        );
+        if (result.errorCode === 'ABORTED') return;
+        results.push(result);
+        if (result.status && result.status >= 200 && result.status < 400) {
+          ok = true;
+          // Don't leave earlier rounds running during a restart.
+          round.abort();
         }
-      });
-    }
-  });
+      }),
+    );
+    if (signal?.aborted) return false;
+    const detail = { stage, attempt, attempts, timeoutMs, results };
+    if (!ok) logger.warn('TunnelProbe', 'HTTP check failed', detail);
+    else if (stage !== 'periodic' || attempt > 1)
+      logger.info('TunnelProbe', 'HTTP check passed', detail);
+    else logger.debug('TunnelProbe', 'HTTP check passed', detail);
+    return ok;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    round.abort();
+  }
 }
 
-/**
- * Makes an HTTP request through a local HTTP proxy to a neutral connectivity check URL
- * and expects HTTP 204. Retries a few times — single-shot probes often flake on slow links
- * or right after Xray warms up. `headers` go to the proxy with each request.
- */
+/** Race public HTTP connectivity targets through the local proxy. Any 2xx/3xx succeeds. */
 export async function probeHttpThroughProxy(
   proxyPort: number,
   proxyHost: string = '127.0.0.1',
@@ -219,6 +232,7 @@ export async function probeHttpThroughProxy(
   gapMs: number = 350,
   signal?: AbortSignal,
   headers?: Record<string, string>,
+  stage: 'periodic' | 'recheck' | 'validation' = 'periodic',
 ): Promise<boolean> {
   for (let i = 0; i < attempts; i++) {
     if (signal?.aborted) {
@@ -229,6 +243,9 @@ export async function probeHttpThroughProxy(
         proxyPort,
         proxyHost,
         timeoutMs,
+        i + 1,
+        attempts,
+        stage,
         signal,
         headers,
       )

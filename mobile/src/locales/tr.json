@@ -32,6 +32,18 @@
       }
     },
     "mobile": {
+      "killSwitch": {
+        "alwaysOn": "Her zaman açık VPN",
+        "lockdown": "VPN olmadan bağlantıları engelle",
+        "on": "Açık",
+        "off": "Kapalı",
+        "unknown": "Bilinmiyor",
+        "open": "VPN ayarlarını aç",
+        "guide": "VPN modunda bağlanın. Android VPN ayarlarında UltimaVLESS’i seçin ve iki seçeneği de açın. Her zaman açık VPN tek başına doğrudan bağlantıları engellemez.",
+        "requirements": "Durum, Android 10 ve üzeri sürümlerde VPN bağlıyken gösterilir. Diğer durumlarda sistem ayarlarını kontrol edin.",
+        "exclusions": "VPN dışında kalan uygulamalar erişimi kaybedebilir. Xray içindeki doğrudan yollar geçerliliğini korur.",
+        "error": "VPN ayarları açılamadı. Android ayarlarından açın."
+      },
       "tabs": {
         "home": "Ana sayfa",
         "servers": "Sunucular",

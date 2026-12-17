@@ -32,6 +32,18 @@
       }
     },
     "mobile": {
+      "killSwitch": {
+        "alwaysOn": "始终开启 VPN",
+        "lockdown": "阻止未使用 VPN 的连接",
+        "on": "开启",
+        "off": "关闭",
+        "unknown": "未知",
+        "open": "打开 VPN 设置",
+        "guide": "请先使用 VPN 模式连接。在 Android 的 VPN 设置中选择 UltimaVLESS，开启这两个选项。仅开启“始终开启 VPN”仍允许直连。",
+        "requirements": "仅在 Android 10 或更高版本且 VPN 已连接时可查看状态。其他情况请查看系统设置。",
+        "exclusions": "排除在 VPN 之外的应用可能无法联网。Xray 内的直连规则仍然有效。",
+        "error": "无法打开 VPN 设置。请从 Android 设置中打开。"
+      },
       "tabs": {
         "home": "主页",
         "servers": "服务器",

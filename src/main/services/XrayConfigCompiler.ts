@@ -16,10 +16,17 @@ export interface XrayRuntimeContext {
   blockDnsLeaks?: boolean;
   tunIpv6?: boolean;
   tunSplitDefaultRoute?: boolean;
+  autoSystemDnsToGateway?: boolean;
   performanceSettings?: PerformanceSettings;
   ports?: RuntimePorts;
   /** The server `profile` is reached through (a proxy chain), if any. */
   via?: VlessConfig;
+  /** The default firewall policy restricts the uplink to the VPN endpoint. */
+  killSwitch?: boolean;
+  guardedExceptions?: Pick<
+    PerformanceSettings,
+    'bypassDomains' | 'bypassIps' | 'directApps'
+  >;
 }
 
 export class XrayConfigCompiler {
@@ -37,10 +44,19 @@ export class XrayConfigCompiler {
   }
 
   private static withDefaults(runtime: XrayRuntimeContext): XrayRuntimeContext {
+    const perf = runtime.performanceSettings ?? DEFAULT_PERFORMANCE_SETTINGS;
     return {
       ...runtime,
       performanceSettings:
-        runtime.performanceSettings ?? DEFAULT_PERFORMANCE_SETTINGS,
+        runtime.killSwitch && runtime.connectionMode === 'tun'
+          ? {
+              ...perf,
+              routingMode: 'all',
+              bypassDomains: runtime.guardedExceptions?.bypassDomains ?? [],
+              bypassIps: runtime.guardedExceptions?.bypassIps ?? [],
+              directApps: runtime.guardedExceptions?.directApps ?? [],
+            }
+          : perf,
     };
   }
 
@@ -57,8 +73,13 @@ export class XrayConfigCompiler {
         blockDnsLeaks: runtime.blockDnsLeaks,
         tunIpv6: runtime.tunIpv6,
         tunSplitDefaultRoute: runtime.tunSplitDefaultRoute,
+        autoSystemDnsToGateway: runtime.autoSystemDnsToGateway,
         performanceSettings: runtime.performanceSettings,
         ports: runtime.ports,
+        guardedSplit:
+          !!runtime.killSwitch &&
+          runtime.connectionMode === 'tun' &&
+          !!runtime.guardedExceptions,
       },
     );
   }

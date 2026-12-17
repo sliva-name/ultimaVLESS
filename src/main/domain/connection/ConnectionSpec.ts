@@ -8,5 +8,7 @@ import type { RuntimePorts } from '@/shared/constants';
 export interface ConnectionSpec {
   server: VlessConfig;
   mode: ConnectionMode;
+  /** Capture the choice once, before touching the previous tunnel. */
+  protectTun?: boolean;
   ports: RuntimePorts;
 }

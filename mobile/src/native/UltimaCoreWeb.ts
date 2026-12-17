@@ -74,6 +74,14 @@ export class UltimaCoreWeb extends WebPlugin implements UltimaCorePlugin {
     return { granted: true };
   }
 
+  async getVpnProtection() {
+    return {};
+  }
+
+  async openVpnSettings(): Promise<void> {
+    throw this.unavailable('Android VPN settings unavailable');
+  }
+
   async requestNotificationPermission(): Promise<{ granted: boolean }> {
     return { granted: true };
   }

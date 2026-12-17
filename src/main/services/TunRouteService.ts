@@ -7,6 +7,7 @@ import { unbracketIpv6 } from '@/shared/networkAddresses';
 import { logger } from './LoggerService';
 import { configService } from './ConfigService';
 import { isElevatedOnWindows } from './PrivilegeService';
+import { hasLinuxUplink } from './tunRoute/linuxUplink';
 import {
   DefaultRouteInfo,
   DNS_TIMEOUT,
@@ -28,6 +29,7 @@ import {
 } from './tunRoute/routeStateStore';
 import {
   createWindowsNativeRouting,
+  NATIVE_ROUTE_COMMAND_TIMEOUT_MS,
   supportsNativeHostRoutes,
   type WindowsNativeRouting,
 } from './tunRoute/windowsNativeRouting';
@@ -128,6 +130,27 @@ export class TunRouteService {
     return configService.getPerformanceSettings().tunOutboundInterface || null;
   }
 
+  /** Read the same non-TUN route used for connection, without DNS or a network probe. */
+  public async getUplinkAddress(family: 'IPv4' | 'IPv6' = 'IPv4'): Promise<string | null> {
+    if (this.platform !== 'win32') return null;
+    try {
+      const route = await this.getDefaultRoute(
+        this.getPreferredInterface(),
+        NATIVE_ROUTE_COMMAND_TIMEOUT_MS,
+        family,
+      );
+      return route?.localAddress ?? null;
+    } catch (error) {
+      // Defer failover until a later health check can confirm a route.
+      logger.warn('TunRouteService', 'Uplink route check failed', error);
+      return null;
+    }
+  }
+
+  public async hasLinuxUplink(): Promise<boolean> {
+    return this.platform === 'linux' && hasLinuxUplink();
+  }
+
   /**
    * Windows: the server's addresses and the adapter of the default route.
    * Xray looks an outbound's domain up through the Windows resolver, whose
@@ -142,7 +165,7 @@ export class TunRouteService {
     }
     const preferred = this.getPreferredInterface();
     const [defaultRoute, proxyIps] = await Promise.all([
-      this.getDefaultRouteQuick(preferred),
+      this.getDefaultRouteQuick(preferred, net.isIPv6(unbracketIpv6(config.address))),
       this.resolveProxyAddresses(config.address),
     ]);
 
@@ -247,8 +270,10 @@ export class TunRouteService {
 
   private async getDefaultRoute(
     preferredInterface: string | null = null,
+    fallbackTimeoutMs?: number,
+    family: 'IPv4' | 'IPv6' = 'IPv4',
   ): Promise<DefaultRouteInfo | null> {
-    if (this.nativeRouting) {
+    if (family === 'IPv4' && this.nativeRouting) {
       const native = await this.nativeRouting.discoverDefaultRoute(
         preferredInterface ?? undefined,
       );
@@ -262,8 +287,8 @@ export class TunRouteService {
       );
     }
     const out = await this.runPowerShell(
-      getDefaultRouteScript(preferredInterface ?? undefined),
-      { allowNonZeroExit: true },
+      getDefaultRouteScript(preferredInterface ?? undefined, family),
+      { allowNonZeroExit: true, timeoutMs: fallbackTimeoutMs },
     );
     const match = out.trim().match(/^(\d+)\|([^\s|]+)\|([^|]+)(?:\|(.*))?$/);
     if (!match) return null;
@@ -279,11 +304,23 @@ export class TunRouteService {
   /** One probe and one quick retry: a route can flap right after wake-up. */
   private async getDefaultRouteQuick(
     preferredInterface: string | null = null,
+    preferIpv6 = false,
   ): Promise<DefaultRouteInfo | null> {
-    const first = await this.getDefaultRoute(preferredInterface);
+    const discover = async () => {
+      if (preferIpv6) {
+        const route = await this.getDefaultRoute(
+          preferredInterface,
+          NATIVE_ROUTE_COMMAND_TIMEOUT_MS,
+          'IPv6',
+        );
+        if (route) return route;
+      }
+      return this.getDefaultRoute(preferredInterface);
+    };
+    const first = await discover();
     if (first) return first;
     await this.sleep(150);
-    return this.getDefaultRoute(preferredInterface);
+    return discover();
   }
 
   // ---- DNS ------------------------------------------------------------------

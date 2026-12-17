@@ -8,6 +8,44 @@ import {
 import { DEFAULT_PERFORMANCE_SETTINGS, TUN_MTU_DEFAULT } from '@/shared/types';
 
 describe('normalizePerformanceSettings', () => {
+  it('only enables Kill Switch on explicit opt-in and preserves it through legacy migration', () => {
+    const enabled = normalizePerformanceSettings({ tunKillSwitch: true });
+    expect(enabled.tunKillSwitch).toBe(true);
+    expect(
+      performanceSettingsEqual(enabled, { ...enabled, tunKillSwitch: false }),
+    ).toBe(false);
+    expect(
+      isUnmodifiedLegacyPerformanceSettings({
+        ...LEGACY_PERFORMANCE_CORE,
+        tunKillSwitch: true,
+      }),
+    ).toBe(false);
+    for (const value of [false, undefined, 1, 'true', null]) {
+      expect(
+        normalizePerformanceSettings({ tunKillSwitch: value }).tunKillSwitch,
+      ).toBe(false);
+    }
+  });
+  it('requires explicit opt-in for Windows exclusions independently of Kill Switch', () => {
+    const enabled = normalizePerformanceSettings({
+      windowsKillSwitchExceptions: true,
+    });
+    expect(enabled.windowsKillSwitchExceptions).toBe(true);
+    expect(
+      performanceSettingsEqual(enabled, {
+        ...enabled,
+        windowsKillSwitchExceptions: false,
+      }),
+    ).toBe(false);
+    for (const value of [false, undefined, 'true', 1, null]) {
+      expect(
+        normalizePerformanceSettings({
+          tunKillSwitch: true,
+          windowsKillSwitchExceptions: value,
+        }).windowsKillSwitchExceptions,
+      ).toBe(false);
+    }
+  });
   it('accepts extended TLS fingerprints', () => {
     for (const fingerprint of ['ios', 'android', '360', 'qq'] as const) {
       expect(normalizePerformanceSettings({ fingerprint }).fingerprint).toBe(

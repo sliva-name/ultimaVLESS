@@ -79,8 +79,15 @@ export const PING_AUTO_DELAYS_MS: Record<PingAutoTrigger, number> = {
 /** Phases in which the network stack is not engaged by a session. */
 const SETTLED_PHASES = new Set<SessionPhase>(['idle', 'failed']);
 
-export function isPingUnsafePhase(phase: SessionPhase, busy: boolean): boolean {
+// Parked and recovering guards block even a separate delay-test Xray.
+// Such a failure must never replace a valid latency in the catalog.
+export function isPingUnsafePhase(
+  phase: SessionPhase,
+  busy: boolean,
+  directBlocked = false,
+): boolean {
   return (
+    directBlocked ||
     busy ||
     phase === 'connected' ||
     phase === 'connecting' ||
@@ -345,9 +352,13 @@ export function createPingRefreshRunner(
         ? catalog
         : catalog.filter((server) => serverIds.has(server.uuid));
     if (signal.aborted || deps.isUnsafe()) {
-      logger.debug('PingRefresh', 'Skipping ping-all while session is active', {
-        trigger,
-      });
+      logger.debug(
+        'PingRefresh',
+        'Skipping ping-all while network access is restricted',
+        {
+          trigger,
+        },
+      );
       timer.end({ trigger, skipped: 'unsafe' });
       return toResults(catalog);
     }

@@ -6,6 +6,7 @@ import {
 } from '@desktop/main/services/coreProbe';
 import { CONNECTIVITY_TARGETS } from '@/main/services/networkProbe';
 import { app } from '../electron';
+import { logger } from './LoggerService';
 import { UltimaCore } from '../native/UltimaCore';
 
 export type { CoreListenerPorts, CoreProbeRoute, CoreTrafficProbeOptions };
@@ -71,7 +72,7 @@ export async function probeTrafficThroughCore(
   if (!status.running) return false;
   for (let attempt = 0; attempt < options.attempts; attempt++) {
     if (options.signal?.aborted) return false;
-    if (await reachAnyTargetThroughCore(options.timeoutMs, options.signal)) {
+    if (await reachAnyTargetThroughCore(options, attempt + 1)) {
       return true;
     }
     if (attempt < options.attempts - 1) {
@@ -83,9 +84,17 @@ export async function probeTrafficThroughCore(
 
 /** As on desktop, the first connectivity target to answer settles it. */
 function reachAnyTargetThroughCore(
-  timeoutMs: number,
-  signal?: AbortSignal,
+  options: CoreTrafficProbeOptions,
+  attempt: number,
 ): Promise<boolean> {
+  const { signal, timeoutMs, stage, attempts } = options;
+  const started = Date.now();
+  const results = CONNECTIVITY_TARGETS.map(({ host }) => ({
+    target: host,
+    status: undefined as number | undefined,
+    errorCode: 'TIMEOUT',
+    durationMs: timeoutMs,
+  }));
   if (signal?.aborted) return Promise.resolve(false);
   const path = coreProbeSocketPath();
   return new Promise((resolve) => {
@@ -96,24 +105,37 @@ function reachAnyTargetThroughCore(
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
+      if (!ok && !signal?.aborted)
+        logger.warn('TunnelProbe', 'HTTP check failed', {
+          stage,
+          attempt,
+          attempts,
+          timeoutMs,
+          results,
+        });
       resolve(ok);
     };
     const onAbort = () => finish(false);
-    const failed = () => {
+    const failed = (index: number, status?: number) => {
+      if (settled) return;
+      results[index].status = status;
+      results[index].errorCode =
+        status == null ? 'REQUEST_ERROR' : 'HTTP_STATUS';
+      results[index].durationMs = Date.now() - started;
       pending -= 1;
       if (pending === 0) finish(false);
     };
     const timer = setTimeout(() => finish(false), timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
-    for (const target of CONNECTIVITY_TARGETS) {
+    for (const [index, target] of CONNECTIVITY_TARGETS.entries()) {
       UltimaCore.probeCoreSocket({
         path,
         url: `http://${target.host}${target.path}`,
         timeoutMs,
       }).then(
         ({ status }) =>
-          status >= 200 && status < 400 ? finish(true) : failed(),
-        failed,
+          status >= 200 && status < 400 ? finish(true) : failed(index, status),
+        () => failed(index),
       );
     }
   });

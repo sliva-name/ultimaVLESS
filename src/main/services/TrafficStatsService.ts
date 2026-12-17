@@ -3,6 +3,7 @@ import { APP_CONSTANTS } from '@/shared/constants';
 import { PerfTimer } from '@/shared/perfMetrics';
 import { logger } from './LoggerService';
 import { XrayStatsClient } from './XrayStatsClient';
+import { macVpn } from './macVpn';
 
 export interface TrafficSnapshot {
   uploadBytes: number;
@@ -41,7 +42,10 @@ export class TrafficStatsService extends EventEmitter {
 
   private apiPort = APP_CONSTANTS.PORTS.API;
 
-  public start(connectedAt = Date.now(), apiPort = APP_CONSTANTS.PORTS.API): void {
+  public start(
+    connectedAt = Date.now(),
+    apiPort = APP_CONSTANTS.PORTS.API,
+  ): void {
     this.stop();
     this.apiPort = apiPort;
     this.connectedAt = connectedAt;
@@ -155,6 +159,7 @@ export class TrafficStatsService extends EventEmitter {
   }
 
   private async queryCounters(): Promise<RawCounters | null> {
+    if (macVpn?.active) return macVpn.counters().catch(() => null);
     const server = `127.0.0.1:${this.apiPort}`;
 
     try {

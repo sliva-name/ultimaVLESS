@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { macVpn } from './macVpn';
+import { logger } from './LoggerService';
 import type { XrayInbound, XrayRoutingRule } from '@/shared/xray-types';
 import { probeHttpThroughProxy, probeTcpPort } from './networkProbe';
 
@@ -12,6 +14,7 @@ export interface CoreTrafficProbeOptions {
   timeoutMs: number;
   attempts: number;
   gapMs: number;
+  stage?: 'periodic' | 'recheck' | 'validation';
   signal?: AbortSignal;
 }
 
@@ -56,10 +59,20 @@ export async function probeCoreListeners(
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<boolean> {
+  if (macVpn?.active) return macVpn.check();
+  const started = Date.now();
   const [socksReady, httpReady] = await Promise.all([
     probeTcpPort(ports.socks, '127.0.0.1', timeoutMs, signal),
     probeTcpPort(ports.http, '127.0.0.1', timeoutMs, signal),
   ]);
+  if ((!socksReady || !httpReady) && !signal?.aborted) {
+    logger.warn('TunnelProbe', 'Local listeners unavailable', {
+      socksReady,
+      httpReady,
+      timeoutMs,
+      durationMs: Date.now() - started,
+    });
+  }
   return socksReady && httpReady;
 }
 
@@ -67,6 +80,7 @@ export function probeTrafficThroughCore(
   ports: CoreListenerPorts,
   options: CoreTrafficProbeOptions,
 ): Promise<boolean> {
+  if (macVpn?.active) return macVpn.probe(options);
   return probeHttpThroughProxy(
     ports.http,
     '127.0.0.1',
@@ -75,5 +89,6 @@ export function probeTrafficThroughCore(
     options.gapMs,
     options.signal,
     { [PROBE_HEADER]: PROBE_SECRET },
+    options.stage,
   );
 }

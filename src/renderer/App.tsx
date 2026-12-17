@@ -13,6 +13,7 @@ import { useTheme } from './hooks/useTheme';
 import { TitleBar } from './components/shell/TitleBar';
 import { Rail, type Section } from './components/shell/Rail';
 import { HomePage } from './pages/HomePage';
+import { KillSwitchNotice } from './components/KillSwitchNotice';
 import { RoutingPage } from './pages/RoutingPage';
 import { SubscriptionsPage } from './pages/SubscriptionsPage';
 import { DiagnosticsPage } from './pages/DiagnosticsPage';
@@ -39,11 +40,14 @@ function AppShell() {
     <div className="h-screen min-h-0 flex flex-col bg-canvas text-fg overflow-hidden">
       <TitleBar
         mode={net.connectionMode}
-        modeDisabled={isConnectionBusy}
+        modeDisabled={isConnectionBusy || !!snapshot.session.killSwitch}
         onMode={(mode) => void changeMode(mode)}
         update={update}
         onInstallUpdate={installUpdate}
       />
+      {snapshot.session.killSwitch && (
+        <KillSwitchNotice session={snapshot.session} />
+      )}
       {showModeError && net.modeError && (
         <div
           role="alert"

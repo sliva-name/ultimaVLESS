@@ -60,7 +60,7 @@ export function createRuntimeValidator(deps: {
           socks: spec.ports.socks,
           http: spec.ports.http || APP_CONSTANTS.PORTS.HTTP,
         },
-        { timeoutMs, attempts, gapMs: 0, signal },
+        { timeoutMs, attempts, gapMs: 0, signal, stage: 'validation' },
       );
       throwIfAborted(signal);
       if (!tunnelOk) {

@@ -21,6 +21,9 @@ export const CONNECTION_MONITOR_TIMING = {
   localProxyStreakBeforeNotify: 2,
   /** Delay after a blocking error before ConnectionManager auto-switch. */
   autoSwitchDelayMs: 2_000,
+  /** First retry follows the recheck. Subsequent waits are cancellable. */
+  reconnectDelaysMs: [0, 5_000, 15_000, 30_000, 60_000],
+  reconnectOfflinePollMs: 5_000,
   /**
    * Tunnel probe attempts in the last look at the current server, after
    * autoSwitchDelay: a stall that has already cleared calls the switch off.

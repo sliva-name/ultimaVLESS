@@ -40,6 +40,7 @@ interface ServerPanelProps {
   blockedServerIds: string[];
   /** True while connected or in-flight — idle and failed sessions can still pick a server. */
   selectionLocked: boolean;
+  pingBlocked?: boolean;
   isRefreshingPings: boolean;
   onSelectServer: (server: VlessConfig) => void;
   onPingAll: () => Promise<void>;
@@ -76,6 +77,7 @@ export const ServerPanel: React.FC<ServerPanelProps> = ({
   phase,
   blockedServerIds,
   selectionLocked,
+  pingBlocked = false,
   isRefreshingPings,
   onSelectServer,
   onPingAll,
@@ -138,11 +140,12 @@ export const ServerPanel: React.FC<ServerPanelProps> = ({
   }, [selectedServer, servers]);
 
   const pingInProgress = pass !== null || isRefreshingPings;
+  const pingDisabled = selectionLocked || pingBlocked;
   const connected = phase === 'connected';
 
   const runPing = useCallback(
     async (ids: string[] | null) => {
-      if (pingInProgress || selectionLocked) return;
+      if (pingInProgress || pingDisabled) return;
       setPass({ startedAt: Date.now(), ids: ids ? new Set(ids) : null });
       try {
         await (ids ? onPingServers(ids) : onPingAll());
@@ -150,7 +153,7 @@ export const ServerPanel: React.FC<ServerPanelProps> = ({
         setPass(null);
       }
     },
-    [onPingAll, onPingServers, pingInProgress, selectionLocked],
+    [onPingAll, onPingServers, pingInProgress, pingDisabled],
   );
 
   const isPending = useCallback(
@@ -183,18 +186,21 @@ export const ServerPanel: React.FC<ServerPanelProps> = ({
         };
       }
       if (server.ping === null && server.pingTime !== undefined) {
-        return { text: t('servers.noAnswer'), tone: 'fg3' };
+        return {
+          text: t(pingBlocked ? 'servers.pingPaused' : 'servers.noAnswer'),
+          tone: 'fg3',
+        };
       }
       return { text: describeServer(server), tone: 'fg3' };
     },
-    [blocked, connected, format, now, selectedServer, t],
+    [blocked, connected, format, now, pingBlocked, selectedServer, t],
   );
 
   const groupMenu = (group: Group): MenuEntry[] => {
     const pingGroup = {
       label: t('servers.pingGroup'),
       icon: Activity,
-      disabled: pingInProgress || selectionLocked,
+      disabled: pingInProgress || pingDisabled,
       onSelect: () => void runPing(group.servers.map((server) => server.uuid)),
     };
     const subscription = group.subscription;
@@ -265,8 +271,8 @@ export const ServerPanel: React.FC<ServerPanelProps> = ({
           ) : (
             <IconButton
               icon={Activity}
-              label={t('servers.pingAll')}
-              disabled={selectionLocked}
+              label={t(pingBlocked ? 'servers.pingPaused' : 'servers.pingAll')}
+              disabled={pingDisabled}
               onClick={() => void runPing(null)}
             />
           ))}

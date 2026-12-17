@@ -121,6 +121,8 @@ export function performanceSettingsEqual(
     left.tunMtu === right.tunMtu &&
     left.tunDnsQueryStrategy === right.tunDnsQueryStrategy &&
     left.tunBlockDnsLeaks === right.tunBlockDnsLeaks &&
+    left.tunKillSwitch === right.tunKillSwitch &&
+    left.windowsKillSwitchExceptions === right.windowsKillSwitchExceptions &&
     sameStringList(left.bypassDomains, right.bypassDomains) &&
     sameStringList(left.bypassIps, right.bypassIps) &&
     left.routingMode === right.routingMode &&
@@ -235,6 +237,11 @@ export function isUnmodifiedLegacyPerformanceSettings(value: unknown): boolean {
   ) {
     return false;
   }
+  if (
+    value.tunKillSwitch === true ||
+    value.windowsKillSwitchExceptions === true
+  )
+    return false;
   for (const key of ['hysteriaUpMbps', 'hysteriaDownMbps']) {
     if (key in value && normalizeHysteriaMbps(value[key]) !== 0) return false;
   }
@@ -341,6 +348,8 @@ export function normalizePerformanceSettings(
     )
       ? (value.tunDnsQueryStrategy as TunDnsQueryStrategy)
       : DEFAULT_PERFORMANCE_SETTINGS.tunDnsQueryStrategy,
+    tunKillSwitch: value.tunKillSwitch === true,
+    windowsKillSwitchExceptions: value.windowsKillSwitchExceptions === true,
     tunBlockDnsLeaks:
       typeof value.tunBlockDnsLeaks === 'boolean'
         ? value.tunBlockDnsLeaks

@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { macVpn } from './macVpn';
 import { app } from 'electron';
 import { runProcessWithOutput } from './platform/commandRunner';
 import { RELAUNCH_ARG } from '@/shared/constants';
@@ -289,9 +290,10 @@ export function buildElevatedXrayCommand(
  * - Windows: Administrator rights.
  * - Linux: already root, or PolicyKit (`pkexec`) is available so the Xray
  *   process can be elevated on demand at connect time.
- * - macOS/other Unix: root privileges.
+ * - macOS: the signed host requests Network Extension approval at connect.
  */
 export async function hasTunPrivileges(): Promise<boolean> {
+  if (process.platform === 'darwin') return !!macVpn;
   if (process.platform === 'win32') {
     return isElevatedOnWindows();
   }
