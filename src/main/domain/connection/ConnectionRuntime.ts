@@ -38,6 +38,7 @@ export interface XrayRuntime {
   ): Promise<void>;
   abortStaging?(): void | Promise<void>;
   getActivePorts?(): RuntimePorts;
+  getActivePid?(): number | undefined;
 }
 
 /**
@@ -157,7 +158,7 @@ export function createConnectionRuntime(deps: {
       throw error;
     }
     throwIfAborted(signal);
-    await network.activate(prepared);
+    await network.activate(prepared, xray.getActivePid?.());
     throwIfAborted(signal);
     if (options.validate && deps.validator) {
       const ok = await deps.validator.validate(spec, signal);

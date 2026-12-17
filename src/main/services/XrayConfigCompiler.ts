@@ -21,8 +21,12 @@ export interface XrayRuntimeContext {
   ports?: RuntimePorts;
   /** The server `profile` is reached through (a proxy chain), if any. */
   via?: VlessConfig;
-  /** The strict firewall policy permits only the VPN endpoint on the uplink. */
+  /** The default firewall policy restricts the uplink to the VPN endpoint. */
   killSwitch?: boolean;
+  guardedExceptions?: Pick<
+    PerformanceSettings,
+    'bypassDomains' | 'bypassIps' | 'directApps'
+  >;
 }
 
 export class XrayConfigCompiler {
@@ -48,9 +52,9 @@ export class XrayConfigCompiler {
           ? {
               ...perf,
               routingMode: 'all',
-              bypassDomains: [],
-              bypassIps: [],
-              directApps: [],
+              bypassDomains: runtime.guardedExceptions?.bypassDomains ?? [],
+              bypassIps: runtime.guardedExceptions?.bypassIps ?? [],
+              directApps: runtime.guardedExceptions?.directApps ?? [],
             }
           : perf,
     };
@@ -72,6 +76,10 @@ export class XrayConfigCompiler {
         autoSystemDnsToGateway: runtime.autoSystemDnsToGateway,
         performanceSettings: runtime.performanceSettings,
         ports: runtime.ports,
+        guardedSplit:
+          !!runtime.killSwitch &&
+          runtime.connectionMode === 'tun' &&
+          !!runtime.guardedExceptions,
       },
     );
   }

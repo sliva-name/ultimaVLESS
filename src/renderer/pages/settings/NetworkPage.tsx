@@ -152,6 +152,22 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                 />
               }
             />
+            {windowsTun && perfSettings.tunKillSwitch && (
+              <Row
+                label={t('settings.network.guardExceptions')}
+                hint={t('settings.network.guardExceptionsHint')}
+                trailing={
+                  <Toggle
+                    checked={perfSettings.windowsKillSwitchExceptions}
+                    disabled={!!snapshot.session.killSwitch}
+                    onChange={(v) =>
+                      updatePerfField('windowsKillSwitchExceptions', v)
+                    }
+                    ariaLabel={t('settings.network.guardExceptions')}
+                  />
+                }
+              />
+            )}
           </RowGroup>
         </Panel>
       )}

@@ -26,6 +26,26 @@ describe('normalizePerformanceSettings', () => {
       ).toBe(false);
     }
   });
+  it('requires explicit opt-in for Windows exclusions independently of Kill Switch', () => {
+    const enabled = normalizePerformanceSettings({
+      windowsKillSwitchExceptions: true,
+    });
+    expect(enabled.windowsKillSwitchExceptions).toBe(true);
+    expect(
+      performanceSettingsEqual(enabled, {
+        ...enabled,
+        windowsKillSwitchExceptions: false,
+      }),
+    ).toBe(false);
+    for (const value of [false, undefined, 'true', 1, null]) {
+      expect(
+        normalizePerformanceSettings({
+          tunKillSwitch: true,
+          windowsKillSwitchExceptions: value,
+        }).windowsKillSwitchExceptions,
+      ).toBe(false);
+    }
+  });
   it('accepts extended TLS fingerprints', () => {
     for (const fingerprint of ['ios', 'android', '360', 'qq'] as const) {
       expect(normalizePerformanceSettings({ fingerprint }).fingerprint).toBe(

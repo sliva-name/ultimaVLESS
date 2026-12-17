@@ -48,7 +48,7 @@ if (process.platform === 'win32') {
       '" >nul && cl /nologo /std:c++17 /EHsc /O2 /MT /guard:cf /W4 /WX /utf-8 /DUNICODE /D_UNICODE',
     '/Fo:build\\native\\ultima-wfp.obj /Fe:' + output,
     'native\\windows\\kill-switch.cpp',
-    'fwpuclnt.lib iphlpapi.lib ws2_32.lib shell32.lib dnsapi.lib winhttp.lib ole32.lib ntdll.lib',
+    'fwpuclnt.lib iphlpapi.lib ws2_32.lib shell32.lib dnsapi.lib winhttp.lib ole32.lib ntdll.lib advapi32.lib',
     '/link /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /GUARD:CF /DEPENDENTLOADFLAG:0x800',
   ].join(' ');
   try {

@@ -193,8 +193,12 @@ export function buildDefaultRouteRule(
 
 export function buildDefaultRoutingRules(
   perf: PerformanceSettings,
+  guardedSplit = false,
 ): XrayRoutingRule[] {
-  const rules: XrayRoutingRule[] = [...buildProbePinRules(perf)];
+  // A direct exclusion must never make a failed VPN pass its own health check.
+  const rules: XrayRoutingRule[] = guardedSplit
+    ? [coreProbeRoute().rule]
+    : buildProbePinRules(perf);
   if (perf.blockAds) {
     rules.push({
       type: 'field',
@@ -216,7 +220,10 @@ export function buildDefaultRoutingRules(
   // global hosts (e.g. connectivitycheck.gstatic.com), sending health checks
   // to direct and breaking TUN/proxy probes for ~12s.
   rules.push(
-    buildPrivateBypassRule(),
+    // The guard only permits explicitly selected LAN destinations above.
+    guardedSplit
+      ? { ...buildPrivateBypassRule(), outboundTag: 'block' }
+      : buildPrivateBypassRule(),
     // Behind the LAN bypass so a tunnelled app can still reach the router.
     ...buildProxyAppRules(perf),
     buildDefaultRouteRule(perf),

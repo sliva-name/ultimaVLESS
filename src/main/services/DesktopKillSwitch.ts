@@ -14,6 +14,7 @@ type Command =
   | 'lock'
   | 'allow'
   | 'attach'
+  | 'split'
   | 'resolve'
   | 'unlock'
   | 'request-unlock';
@@ -222,15 +223,17 @@ export class DesktopKillSwitch {
   authorize(
     step: 'allow' | 'attach',
     server: Pick<VlessConfig, 'address' | 'port'>,
+    splitPid?: number,
   ): Promise<void> {
     const { address, port } = server;
-    return this.enqueue(() => this.permit(step, address, port));
+    return this.enqueue(() => this.permit(step, address, port, splitPid));
   }
 
   private async permit(
     step: 'allow' | 'attach',
     address: string,
     port: number,
+    splitPid?: number,
   ): Promise<void> {
     if (
       this.status !== 'active' ||
@@ -244,6 +247,13 @@ export class DesktopKillSwitch {
     try {
       this.hasPermits = true;
       await this.run(step, address, String(port));
+      if (
+        splitPid !== undefined &&
+        step === 'attach' &&
+        this.platform === 'Windows'
+      ) {
+        await this.run('split', String(splitPid));
+      }
     } catch {
       this.state = 'recovery';
       await this.inspect();

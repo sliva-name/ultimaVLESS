@@ -1,4 +1,4 @@
-// Static (non-persistent) WFP policy. All changes commit in a single transaction.
+// Static block, with separate dynamic sessions for bootstrap DNS and split routing.
 // The block survives the UI, this program and Xray, but not a BFE restart.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -11,6 +11,7 @@
 #include <initguid.h>
 #include <fwpmu.h>
 #include <shellapi.h>
+#include <sddl.h>
 #include <windns.h>
 #include <winhttp.h>
 #include <array>
@@ -25,6 +26,9 @@ constexpr GUID sublayer = {0xd8c11a67, 0x393e, 0x415b, {0xb7,0x95,0x6a,0xe6,0xc0
 wchar_t label[] = L"UltimaVLESS Kill Switch";
 constexpr unsigned slots = 16;
 constexpr unsigned dohSlot = 10;
+// Outside the static slot range: only a dynamic session owns these keys.
+constexpr unsigned splitTcp = 4 * slots;
+constexpr unsigned splitUdp = splitTcp + 1;
 struct Layer {
     GUID key;
     unsigned index;
@@ -129,7 +133,8 @@ struct Rules {
     void add(unsigned slot, std::vector<Condition> conditions) {
         // Slot zero is the default deny. Permits are soft so they cannot
         // override another provider's explicit block.
-        require(slot < slots && ((slot == 0) == conditions.empty()));
+        require(slot < slots || (!layer.inbound && (slot == splitTcp || slot == splitUdp)));
+        require((slot == 0) == conditions.empty());
         FWPM_FILTER0 filter{};
         filter.filterKey = filterKey(layer, slot);
         filter.displayData.name = label;
@@ -147,6 +152,24 @@ struct Rules {
     void application(unsigned slot, FWP_BYTE_BLOB* id, Address& ip, UINT16 port, UINT8 proto) {
         require(id && ip.ipv6 == layer.ipv6 && port && !layer.inbound);
         add(slot, {appCondition(id), address(FWPM_CONDITION_IP_REMOTE_ADDRESS, ip), protocol(proto), remotePort(port)});
+    }
+    void split(FWP_BYTE_BLOB* id) {
+        require(!layer.inbound);
+        // FWP_ACTRL_MATCH_FILTER for Administrators. An unelevated process
+        // using the same xray.exe path must not inherit the TUN permission.
+        static_assert(FWP_ACTRL_MATCH_FILTER == 1);
+        PSECURITY_DESCRIPTOR sd = nullptr;
+        ULONG length = 0;
+        win(ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"O:SYG:SYD:(A;;0x1;;;BA)", SDDL_REVISION_1, &sd, &length));
+        std::unique_ptr<void, decltype(&LocalFree)> owner(sd, LocalFree);
+        FWP_BYTE_BLOB blob{length, static_cast<UINT8*>(sd)};
+        Condition user{};
+        user.fieldKey = FWPM_CONDITION_ALE_USER_ID;
+        user.conditionValue.type = FWP_SECURITY_DESCRIPTOR_TYPE;
+        user.conditionValue.sd = &blob;
+        add(splitTcp, {appCondition(id), user, protocol(IPPROTO_TCP)});
+        add(splitUdp, {appCondition(id), user, protocol(IPPROTO_UDP)});
     }
     void neighbor(unsigned slot, UINT16 type, const wchar_t* network, UINT8 prefix) {
         FWP_V6_ADDR_AND_MASK range{};
@@ -256,27 +279,30 @@ void stage(HANDLE engine, bool release, FWP_BYTE_BLOB* app, Address* ip, UINT16 
     }
 }
 
+bool hasFilter(HANDLE engine, Layer layer, unsigned slot) {
+    const auto key = filterKey(layer, slot);
+    FWPM_FILTER0* filter = nullptr;
+    const auto result = FwpmFilterGetByKey0(engine, &key, &filter);
+    if (result == FWP_E_FILTER_NOT_FOUND) return false;
+    check(result);
+    FwpmFreeMemory0(reinterpret_cast<void**>(&filter));
+    return true;
+}
+
 void replace(bool release, Address* ip = nullptr, UINT16 port = 0, UINT64 luid = 0,
              ULONGLONG unlockUntil = 0) {
     std::unique_ptr<AppId> app;
     if (ip) app = std::make_unique<AppId>((std::filesystem::path(executable()).parent_path() / L"xray.exe").wstring());
     Engine session;
     // Inspect the temporary leases under the same write transaction as stage.
-    // Wait outside the transaction so a DNS session can finish and close.
+    // Wait outside the transaction for DNS and split sessions to close.
     const auto deadline = GetTickCount64() + 16000;
     for (;;) {
         check(FwpmTransactionBegin0(session.handle, 0));
-        bool busy = false;
-        for (const auto& layer : layers) {
-            if (layer.inbound) continue;
-            const auto key = filterKey(layer, dohSlot);
-            FWPM_FILTER0* filter = nullptr;
-            const auto result = FwpmFilterGetByKey0(session.handle, &key, &filter);
-            if (result == FWP_E_FILTER_NOT_FOUND) continue;
-            check(result);
-            FwpmFreeMemory0(reinterpret_cast<void**>(&filter));
-            busy = true;
-        }
+        // Both address families of the split lease commit together.
+        const bool busy = hasFilter(session.handle, layers[0], splitTcp) ||
+                          hasFilter(session.handle, layers[0], dohSlot) ||
+                          hasFilter(session.handle, layers[1], dohSlot);
         if (!busy) break;
         check(FwpmTransactionAbort0(session.handle));
         if (GetTickCount64() >= deadline) throw DWORD(ERROR_BUSY);
@@ -287,6 +313,43 @@ void replace(bool release, Address* ip = nullptr, UINT16 port = 0, UINT64 luid =
     // A later lock therefore either wins or observes this transaction aborted.
     if (unlockUntil && GetTickCount64() >= unlockUntil) throw DWORD(ERROR_TIMEOUT);
     check(FwpmTransactionCommit0(session.handle));
+}
+
+using ProcessHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
+ProcessHandle processHandle(const wchar_t* text) {
+    require(*text && wcslen(text) <= 10 && wcsspn(text, L"0123456789") == wcslen(text));
+    const auto pid = _wcstoui64(text, nullptr, 10);
+    require(pid > 0 && pid <= MAXDWORD);
+    ProcessHandle handle(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                                     FALSE, static_cast<DWORD>(pid)), CloseHandle);
+    win(handle != nullptr);
+    return handle;
+}
+
+// The base block must survive a crash; the permission to enforce exceptions
+// in Xray must not. Losing either process closes this dynamic WFP session.
+void holdSplit(const wchar_t* clientPid, const wchar_t* corePid) {
+    auto client = processHandle(clientPid);
+    auto core = processHandle(corePid);
+    const HANDLE processes[] = {client.get(), core.get()};
+    wchar_t image[32768];
+    DWORD size = ARRAYSIZE(image);
+    win(QueryFullProcessImageNameW(core.get(), 0, image, &size));
+    const auto path = std::filesystem::path(executable()).parent_path() / L"xray.exe";
+    require(_wcsicmp(image, path.c_str()) == 0);
+    AppId app(path.wstring());
+    Engine lease(true);
+    check(FwpmTransactionBegin0(lease.handle, 0));
+    require(WaitForMultipleObjects(2, processes, FALSE, 0) == WAIT_TIMEOUT);
+    for (auto layer : layers) {
+        if (layer.inbound) continue;
+        require(hasFilter(lease.handle, layer, 7)); // Only an attached TUN has this rule.
+        Rules{lease.handle, layer}.split(app.id);
+    }
+    check(FwpmTransactionCommit0(lease.handle));
+    require(puts("ready") >= 0 && fflush(stdout) == 0);
+    const auto result = WaitForMultipleObjects(2, processes, FALSE, INFINITE);
+    require(result == WAIT_OBJECT_0 || result == WAIT_OBJECT_0 + 1);
 }
 
 // CI on a Windows runner: ask the real BFE to validate every condition.
@@ -300,6 +363,14 @@ void validatePolicy() {
     require(!installed(engine));
     stage(engine, false, nullptr, nullptr, 0, 0);
     stage(engine, false, app.id, &v4, 443, 42);
+    for (auto layer : layers) {
+        if (layer.inbound) continue;
+        Rules{engine, layer}.split(app.id);
+        for (auto slot : {splitTcp, splitUdp}) {
+            const auto key = filterKey(layer, slot);
+            check(FwpmFilterDeleteByKey0(engine, &key));
+        }
+    }
     stage(engine, false, app.id, &v6, 443, 42);
     stage(engine, true, nullptr, nullptr, 0, 0);
     check(FwpmTransactionAbort0(engine));
@@ -357,6 +428,9 @@ void selfTest() {
         rules.tunnel(42);
         require(rules.count == (layer.ipv6 ? (layer.inbound ? 8u : 9u) : 4u));
         if (!layer.inbound) {
+            const auto before = rules.count;
+            rules.split(&id);
+            require(rules.count == before + 2);
             Address ip(layer.ipv6 ? L"2001:db8::1" : L"203.0.113.1");
             rules.application(8, &id, ip, 443, IPPROTO_TCP);
             rules.application(9, &id, ip, 443, IPPROTO_UDP);
@@ -385,6 +459,7 @@ int wmain(int argc, wchar_t** argv) {
         }
         else if (argc == 2 && op == L"request-unlock") requestUnlock();
         else if (argc == 2 && op == L"lock") replace(false);
+        else if (argc == 4 && op == L"split") holdSplit(argv[2], argv[3]);
         else if (argc == 4 && op == L"resolve") resolve(argv[2], argv[3]);
         else if (argc == 4 && (op == L"allow" || op == L"attach")) {
             Address ip(argv[2]);

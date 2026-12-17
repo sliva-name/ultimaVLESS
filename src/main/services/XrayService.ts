@@ -11,7 +11,10 @@ import {
   PRIMARY_RUNTIME_PORTS,
   type RuntimePorts,
 } from '@/shared/constants';
-import { XrayConfigCompiler } from './XrayConfigCompiler';
+import {
+  XrayConfigCompiler,
+  type XrayRuntimeContext,
+} from './XrayConfigCompiler';
 import { configService } from './ConfigService';
 import { logger } from './LoggerService';
 import { probeTcpPort } from './networkProbe';
@@ -46,6 +49,7 @@ export interface XrayUnexpectedExitEvent {
 export interface XrayStartOptions {
   /** The exact first hop authorized by the firewall. Null means no chain. */
   guardedVia?: VlessConfig | null;
+  guardedExceptions?: XrayRuntimeContext['guardedExceptions'];
   /** TUN: adapter alias Xray binds its sockets to (`autoOutboundsInterface`). */
   outboundInterface?: string;
   /** Windows TUN: WFP filters against DNS leaks. */
@@ -222,6 +226,7 @@ export class XrayService extends EventEmitter {
         ports,
         performanceSettings: configService.getPerformanceSettings(),
         killSwitch: options.guardedVia !== undefined,
+        guardedExceptions: options.guardedExceptions,
         // A LAN DNS server is outside the tunnel and would be blocked.
         // Let Xray set a per-link resolver on hosts using systemd-resolved.
         autoSystemDnsToGateway:
@@ -663,6 +668,10 @@ export class XrayService extends EventEmitter {
     return (
       !!macVpn?.active || this.process !== null || this.stopWaitPromise !== null
     );
+  }
+
+  public getActivePid(): number | undefined {
+    return this.process?.pid;
   }
 
   public getActivePorts(): RuntimePorts {

@@ -1,5 +1,11 @@
-import { execFile, execFileSync } from 'node:child_process';
+import {
+  execFile,
+  execFileSync,
+  spawn,
+  type ChildProcess,
+} from 'node:child_process';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { app } from 'electron';
 import { getBinResourcesPath } from '@/main/utils/runtimePaths';
@@ -33,6 +39,51 @@ function windowsBootId() {
     // An unsupported OS or missing helper is never evidence of a reboot.
   }
   return undefined;
+}
+
+// The split helper holds a dynamic WFP session until the client or Xray
+// exits. Stop it before changing the static block, including server switches.
+function createNativeRunner(signal: AbortSignal): RunGuard {
+  let lease: ChildProcess | undefined;
+  return async (command, ...args) => {
+    signal.throwIfAborted();
+    if (command === 'status' || command === 'resolve')
+      return runNative(signal, [command, ...args]);
+
+    lease?.kill();
+    lease = undefined;
+    if (command !== 'split') return runNative(signal, [command, ...args]);
+
+    const child = spawn(
+      path.join(getBinResourcesPath(), 'ultima-wfp.exe'),
+      ['split', String(process.pid), ...args],
+      { signal, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    lease = child;
+    const reader = createInterface({ input: child.stdout });
+    child.once('close', () => {
+      if (lease === child) lease = undefined;
+    });
+    const timer = setTimeout(() => child.kill(), 10000);
+    try {
+      return await new Promise<string>((resolve, reject) => {
+        const failed = () =>
+          reject(new Error('Windows split routing unavailable'));
+        child.on('error', failed);
+        reader.once('close', failed);
+        reader.once('line', (line) => {
+          if (line === 'ready') resolve(line);
+          else failed();
+        });
+      });
+    } catch (error) {
+      child.kill();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      reader.close();
+    }
+  };
 }
 
 async function runNative(
@@ -97,13 +148,14 @@ export class WindowsKillSwitch extends DesktopKillSwitch {
   ) {
     const nativeCommands = new AbortController();
     const unlockApproval = { pending: false };
+    const invokeGuard = run ?? createNativeRunner(nativeCommands.signal);
     super(
       marker,
       async (...args) => {
         const needsApproval = args[0] === 'request-unlock';
         if (needsApproval) unlockApproval.pending = true;
         try {
-          return await (run ? run(...args) : runNative(nativeCommands.signal, args));
+          return await invokeGuard(...args);
         } finally {
           if (needsApproval) unlockApproval.pending = false;
         }

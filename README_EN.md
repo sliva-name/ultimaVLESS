@@ -133,7 +133,7 @@ Transports: RAW (TCP), XHTTP, WebSocket, gRPC, HTTPUpgrade, mKCP. REALITY and Vi
 
 Disconnect, open **Settings → Mode and network → Kill Switch**, enable it and save. Approve elevation on your next TUN connection. Look for the protection indicator in the window.
 
-This option is off by default. It blocks direct connections across the computer, including LAN access, and suspends split routing. VPN hostnames require a configured resolver that supports DNS over HTTPS. You can also use a server IP and keep the hostname in SNI.
+This option is off by default. It blocks direct connections across the computer, including LAN access, and suspends split routing by default. Enable “Allow exceptions with Kill Switch” for structured profiles to let Xray route excluded apps, domains and IPs directly while TUN is active. VPN hostnames require a configured resolver that supports DNS over HTTPS. You can also use a server IP and keep the hostname in SNI.
 
 The block survives server switches, failures and cancellation. Select **Disconnect** while connected or **Allow direct access** after a failure. If the app is unavailable, restart the computer. Protection starts again at the next TUN connection.
 

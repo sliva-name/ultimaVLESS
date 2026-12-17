@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { XrayStartOptions } from '@/main/services/XrayService';
 import { WindowsKillSwitch } from '@/main/services/WindowsKillSwitch';
 import { createConnectionRuntime } from '@/main/domain/connection/ConnectionRuntime';
 import {
@@ -18,7 +19,7 @@ afterEach(() => {
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function setup() {
+function setup(exceptions = false, empty = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultima-guard-'));
   dirs.push(dir);
   const marker = () => path.join(dir, 'marker');
@@ -47,6 +48,10 @@ function setup() {
       getPerformanceSettings: () => ({
         ...DEFAULT_PERFORMANCE_SETTINGS,
         tunKillSwitch: true,
+        windowsKillSwitchExceptions: exceptions,
+        bypassIps: empty ? [] : ['192.0.2.7/32'],
+        bypassDomains: empty ? [] : ['example.org'],
+        directApps: empty ? [] : ['git.exe'],
         tunBlockDnsLeaks: true,
       }),
     },
@@ -54,11 +59,14 @@ function setup() {
     guard,
     via,
   );
-  const start = vi.fn(async () => {
-    log.push('start');
-  });
+  const start = vi.fn(
+    async (_server: unknown, _mode: unknown, _options?: XrayStartOptions) => {
+      log.push('start');
+    },
+  );
   const xray = {
     start,
+    getActivePid: vi.fn((): number | undefined => 1234),
     stop: () => {
       log.push('stop');
     },
@@ -99,6 +107,7 @@ function setup() {
     spec,
     run,
     marker,
+    getActivePid: xray.getActivePid,
     log,
     prepareRoutingPlan,
     via,
@@ -241,6 +250,73 @@ describe('Windows TUN Kill Switch', () => {
     await restarted.recover();
     expect(restarted.status).toBeUndefined();
     expect(fs.existsSync(marker())).toBe(false);
+  });
+  it('enables only explicit Hysteria exclusions at Windows attach', async () => {
+    const { runtime, spec, log, start } = setup(true);
+    await runtime.start(spec);
+    expect(log).toContain('allow 203.0.113.8 443');
+    expect(log.slice(-2)).toEqual(['attach 203.0.113.8 443', 'split 1234']);
+    const options = start.mock.calls[0]?.[2];
+    expect(options?.guardedExceptions).toBeDefined();
+    const config = XrayConfigCompiler.compile(spec.server, {
+      logPath: 'test.log',
+      connectionMode: 'tun',
+      killSwitch: true,
+      guardedExceptions: options?.guardedExceptions,
+      performanceSettings: {
+        ...DEFAULT_PERFORMANCE_SETTINGS,
+        routingMode: 'apps',
+      },
+    });
+    const rules = config.routing?.rules ?? [];
+    const probe = rules.findIndex(
+      (r) => r.inboundTag?.includes('http') && r.outboundTag === 'proxy',
+    );
+    expect(probe).toBeGreaterThanOrEqual(0);
+    expect(probe).toBeLessThan(
+      rules.findIndex((r) => r.outboundTag === 'direct'),
+    );
+    expect(rules.filter((r) => r.outboundTag === 'direct')).toEqual([
+      expect.objectContaining({ process: ['git.exe'] }),
+      expect.objectContaining({ domain: ['domain:example.org'] }),
+      expect.objectContaining({ ip: ['192.0.2.7/32'] }),
+    ]);
+    expect(rules.at(-1)?.outboundTag).toBe('proxy');
+    expect(rules).toContainEqual(
+      expect.objectContaining({ ip: ['geoip:private'], outboundTag: 'block' }),
+    );
+  });
+  it('keeps strict endpoint permissions with an empty list', async () => {
+    const { runtime, spec, log, start } = setup(true, true);
+    await runtime.start(spec);
+    expect(log.at(-1)).toBe('attach 203.0.113.8 443');
+    expect(start.mock.calls[0]?.[2]?.guardedExceptions).toBeUndefined();
+  });
+  it('restores the block if the core exits before split permissions can attach', async () => {
+    const { runtime, spec, log, guard, getActivePid } = setup(true);
+    getActivePid.mockReturnValueOnce(undefined);
+    await expect(runtime.start(spec)).rejects.toThrow('no active Xray');
+    expect(log.at(-1)).toBe('lock');
+    expect(guard.status).toBe('active');
+  });
+  it('parks after split authorization fails and never unlocks', async () => {
+    const { runtime, spec, log, guard, run } = setup(true);
+    const normal = run.getMockImplementation()!;
+    run.mockImplementation(async (op, ...args) => {
+      if (op === 'split') throw new Error('WFP unavailable');
+      return normal(op, ...args);
+    });
+    await expect(runtime.start(spec)).rejects.toThrow('Kill Switch');
+    expect(log.at(-1)).toBe('lock');
+    expect(log).not.toContain('unlock');
+    expect(guard.status).toBe('active');
+  });
+  it('never grants split access for subscription JSON', async () => {
+    const { runtime, spec, log } = setup(true);
+    await expect(
+      runtime.start({ ...spec, server: { ...spec.server, rawConfig: {} } }),
+    ).rejects.toThrow('structured server');
+    expect(log.some((line) => line.includes('split'))).toBe(false);
   });
   it('suspends split routing without modifying saved settings', () => {
     const { spec } = setup();

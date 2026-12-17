@@ -22,7 +22,7 @@ export interface PreparedConnection {
 export interface NetworkModeRuntime {
   readonly mode: ConnectionMode;
   prepare(spec: ConnectionSpec): Promise<PreparedConnection>;
-  activate(prepared: PreparedConnection): Promise<void>;
+  activate(prepared: PreparedConnection, corePid?: number): Promise<void>;
   deactivate(): Promise<void>;
 }
 
@@ -68,6 +68,23 @@ export function createTunNetworkRuntime(
           throw new Error('Kill Switch unavailable');
         const via = chainVia(spec.server);
         const hop = via ?? spec.server;
+        const guardedExceptions =
+          platform === 'win32' &&
+          perf.windowsKillSwitchExceptions &&
+          (perf.bypassIps.length ||
+            perf.bypassDomains.length ||
+            perf.directApps.length)
+            ? {
+                bypassIps: [...perf.bypassIps],
+                bypassDomains: [...perf.bypassDomains],
+                directApps: [...perf.directApps],
+              }
+            : undefined;
+        if (guardedExceptions && (spec.server.rawConfig || via?.rawConfig)) {
+          throw new Error(
+            'Kill Switch exceptions require a structured server profile. Disable exceptions for raw JSON.',
+          );
+        }
         const ip = await guard.resolve(hop.address, perf.remoteDnsServers);
         const endpoint = bindProxyEndpointToIp(hop, ip, true);
         const routingPlan =
@@ -83,6 +100,7 @@ export function createTunNetworkRuntime(
           xrayOptions: {
             outboundInterface: routingPlan?.outboundInterface || undefined,
             guardedVia: via ? endpoint : null,
+            guardedExceptions,
             tunIpv6: platform === 'linux' ? isLinuxIpv6Available() : undefined,
             tunSplitDefaultRoute: platform === 'linux',
             // The platform's traffic policy also covers DNS.
@@ -111,10 +129,17 @@ export function createTunNetworkRuntime(
       };
     },
     // macOS owns the provider routes. Xray manages them on other desktops.
-    async activate(prepared): Promise<void> {
+    async activate(prepared, corePid): Promise<void> {
       if (prepared.guardedEndpoint) {
         if (!guard) throw new Error('Kill Switch unavailable');
-        await guard.authorize('attach', prepared.guardedEndpoint);
+        const split = !!prepared.xrayOptions?.guardedExceptions;
+        if (split && !corePid)
+          throw new Error('Kill Switch: no active Xray process');
+        await guard.authorize(
+          'attach',
+          prepared.guardedEndpoint,
+          split ? corePid : undefined,
+        );
       }
     },
     async deactivate(): Promise<void> {},

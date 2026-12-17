@@ -352,6 +352,7 @@ export interface PerformanceSettings {
   tunBlockDnsLeaks: boolean;
   /** Desktop TUN. Keep direct access blocked during server changes and failures. */
   tunKillSwitch: boolean;
+  windowsKillSwitchExceptions: boolean;
   /**
    * Split tunneling: hosts that leave through the physical interface instead of
    * the tunnel. Bare hosts cover subdomains; `full:`/`keyword:`/`geosite:`
@@ -445,6 +446,7 @@ export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   tunDnsQueryStrategy: 'UseIPv4',
   tunBlockDnsLeaks: false,
   tunKillSwitch: false,
+  windowsKillSwitchExceptions: false,
   // VK blocks or throttles traffic from many VPN exit IPs, so it is excluded
   // out of the box; users can drop it in the network settings.
   bypassDomains: ['vk.com'],

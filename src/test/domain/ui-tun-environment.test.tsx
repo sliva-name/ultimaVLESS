@@ -194,6 +194,25 @@ describe('TUN adapter picker', () => {
 });
 
 describe('Desktop Kill Switch', () => {
+  it('opts into Windows exclusions separately and saves the setting', async () => {
+    const api = renderNetworkPage();
+    const name = 'Разрешить исключения при Kill Switch';
+    const guard = await screen.findByRole('switch', { name: 'Kill Switch' });
+    expect(screen.queryByRole('switch', { name })).toBeNull();
+    fireEvent.click(guard);
+    const split = screen.getByRole('switch', { name });
+    expect(split).not.toBeChecked();
+    fireEvent.click(split);
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() =>
+      expect(api.setPerformanceSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tunKillSwitch: true,
+          windowsKillSwitchExceptions: true,
+        }),
+      ),
+    );
+  });
   it('offers opt-in protection without Windows adapter settings on Linux', async () => {
     const api = renderNetworkPage('', {}, false, 'network', 'linux');
     expect(await screen.findByText(/nftables/)).toBeInTheDocument();
