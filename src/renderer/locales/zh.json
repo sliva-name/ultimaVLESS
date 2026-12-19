@@ -613,6 +613,25 @@
         "resetDefaults": "重置为默认值"
       },
       "diagnostics": {
+        "deviceProfile": {
+          "title": "设备测试配置",
+          "hint": "生成独立的模拟 HWID。此 JSON 仅用于离线诊断和测试。导入不会更改实际 HWID，也不会影响订阅下载。",
+          "saved": "配置已保存在本地。",
+          "invalid": "无效的设备测试配置 JSON。",
+          "failed": "无法完成操作。",
+          "os": "操作系统",
+          "osVersion": "系统版本",
+          "model": "设备型号",
+          "generate": "生成测试配置",
+          "export": "导出 JSON",
+          "copy": "复制 JSON",
+          "clear": "清除",
+          "json": "待导入的 JSON",
+          "import": "导入 JSON",
+          "openFile": "打开 JSON 文件",
+          "exported": "已准备导出。",
+          "copied": "JSON 已复制。"
+        },
         "monitoring": "连接监控",
         "autoSwitching": "自动服务器切换",
         "autoSwitchingDesc": "当当前服务器看起来被阻止时，切换到另一个服务器。",

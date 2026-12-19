@@ -2,6 +2,7 @@ export const IPC_INVOKE_CHANNELS = {
   connect: 'connect',
   disconnect: 'disconnect',
   getLogs: 'get-logs',
+  createDeviceTestProfile: 'create-device-test-profile',
   openLogFolder: 'open-log-folder',
   openExternalUrl: 'open-external-url',
   importMobileWhiteListSubscription: 'import-mobile-white-list-subscription',

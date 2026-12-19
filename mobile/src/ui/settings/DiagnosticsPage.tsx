@@ -20,6 +20,8 @@ import type { RecordedMonitorEvent } from '@/renderer/hooks/useSettingsMonitor';
 import { PRIMARY_RUNTIME_PORTS } from '@/shared/constants';
 import { localizeError } from '@/shared/localizeError';
 import { useDiagnosticsActions } from '@/renderer/hooks/useDiagnosticsActions';
+import { DeviceTestProfileEditor } from '@/renderer/components/DeviceTestProfileEditor';
+import { UltimaCore } from '../../native/UltimaCore';
 import { useFormat } from '@/renderer/hooks/useFormat';
 import {
   ErrorText,
@@ -255,6 +257,19 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
           </RowGroup>
         </Panel>
       )}
+
+      <Panel title={t('settings.diagnostics.deviceProfile.title')}>
+        <DeviceTestProfileEditor
+          exportFile={(text, fileName) =>
+            UltimaCore.shareText({
+              text,
+              fileName,
+              title: t('settings.diagnostics.deviceProfile.title'),
+            })
+          }
+          copyText={(text) => UltimaCore.copyText({ text, sensitive: true })}
+        />
+      </Panel>
 
       <Panel
         title={t('mobile.settings.diag.logs')}

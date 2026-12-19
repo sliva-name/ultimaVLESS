@@ -2,6 +2,11 @@ import dns from 'dns';
 import { encode } from 'js-base64';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SubscriptionService } from '@/main/services/SubscriptionService';
+import { createDeviceTestProfile } from '@/main/services/diagnostics/deviceTestProfile';
+import {
+  parseDeviceTestProfile,
+  serializeDeviceTestProfile,
+} from '@/shared/deviceTestProfile';
 import { deriveSubscriptionHwid } from '@/main/services/subscription/deviceHeaders';
 import {
   HWID_LIMIT_ERROR,
@@ -71,6 +76,23 @@ describe('subscription device identification', () => {
     expect(headersAt().has('x-device-os')).toBe(false);
     expect(seed.get).not.toHaveBeenCalled();
   });
+  it('generates independent offline fixtures without reading the live identity or using the network', async () => {
+    const profile = createDeviceTestProfile();
+    expect(profile.hwid).toMatch(/^test-/);
+    expect(createDeviceTestProfile().hwid).not.toBe(profile.hwid);
+    expect(parseDeviceTestProfile(serializeDeviceTestProfile(profile))).toEqual(
+      profile,
+    );
+    expect(seed.get).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(response());
+    await service.fetchAndParse(URL, { sendHwid: true });
+    expect(headersAt().get('x-hwid')).toBe(
+      deriveSubscriptionHwid('private-test-seed', 'https://provider.example'),
+    );
+    expect(headersAt().get('x-hwid')).not.toBe(profile.hwid);
+  });
+
   it('uses a stable identifier for an opted-in provider, but different IDs for different origins', async () => {
     fetchMock.mockImplementation(async () => response());
     for (const url of [

@@ -76,6 +76,7 @@ export const mobileElectronApi: IElectronAPI = {
   listNetworkAdapters: () => invoke(C.listNetworkAdapters),
   scanConflictingApps: () => invoke(C.scanConflictingApps),
   closeConflictingApp: (appId) => invoke(C.closeConflictingApp, appId),
+  createDeviceTestProfile: () => invoke(C.createDeviceTestProfile),
   getLogs: () => invoke(C.getLogs),
   openLogFolder: () => invoke(C.openLogFolder),
   openExternalUrl: (url) => invoke(C.openExternalUrl, url),

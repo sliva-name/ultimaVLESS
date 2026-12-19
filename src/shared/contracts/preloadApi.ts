@@ -1,3 +1,4 @@
+import type { DeviceTestProfile } from '@/shared/deviceTestProfile';
 import type { ConnectionMode, VlessConfig } from '@/shared/types';
 import type {
   AddSubscriptionPayload,
@@ -77,6 +78,7 @@ export interface IElectronAPI {
   scanConflictingApps: () => Promise<ConflictingAppsScan>;
   closeConflictingApp: (appId: string) => Promise<CloseConflictingAppResult>;
   getLogs: () => Promise<string>;
+  createDeviceTestProfile: () => Promise<DeviceTestProfile>;
   openLogFolder: () => Promise<boolean>;
   openExternalUrl: (url: string) => Promise<boolean>;
   importMobileWhiteListSubscription: () => Promise<ImportMobileWhiteListResult>;
