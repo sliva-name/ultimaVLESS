@@ -173,7 +173,7 @@ export class SnapshotPublisher {
     const key = subscriptions
       .map(
         (subscription) =>
-          `${subscription.id}|${subscription.enabled ? 1 : 0}|${subscription.url}|${subscription.name}`,
+          `${subscription.id}|${subscription.enabled ? 1 : 0}|${subscription.url}|${subscription.name}|${subscription.sendHwid === true ? 1 : 0}`,
       )
       .join('||');
     if (this.cachedSubscriptions?.key === key) {

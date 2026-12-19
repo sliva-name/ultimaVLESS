@@ -34,6 +34,7 @@ const DEFAULTS: AppStoreSchema = {
 let document: Partial<AppStoreSchema> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let persistChain: Promise<void> = Promise.resolve();
+let persistedIdentitySeed: string | undefined;
 
 function clone<T>(value: T): T {
   return value === undefined ? value : structuredClone(value);
@@ -99,6 +100,7 @@ export async function loadAppStore(): Promise<void> {
     }
   }
   document = parsed;
+  persistedIdentitySeed = parsed.subscriptionIdentitySeed;
   // Same first-run catalog as desktop: the built-in public list.
   if (!document.subscriptions || document.subscriptions.length === 0) {
     store.set('subscriptions', [
@@ -110,6 +112,31 @@ export async function loadAppStore(): Promise<void> {
       },
     ]);
   }
+}
+
+/** Flush the new identity to private storage before the HTTP request. */
+export async function getSubscriptionIdentitySeed(): Promise<string> {
+  let seed = store.get('subscriptionIdentitySeed');
+  if (typeof seed !== 'string' || !seed) {
+    seed = globalThis.crypto.randomUUID();
+    store.set('subscriptionIdentitySeed', seed);
+  }
+  if (persistedIdentitySeed !== seed) {
+    await flushAppStore();
+    // Normal state saves are best effort; registering an unpersisted identity
+    // could consume another device slot after a restart. Confirm it first.
+    const { json } = await UltimaCore.readState();
+    let persisted: unknown;
+    try {
+      persisted = JSON.parse(json ?? '{}')?.subscriptionIdentitySeed;
+    } catch {
+      /* unreadable state */
+    }
+    if (persisted !== seed)
+      throw new Error('Could not save the subscription device identifier');
+    persistedIdentitySeed = seed;
+  }
+  return seed;
 }
 
 export function getAppStore(): MobileAppStore {

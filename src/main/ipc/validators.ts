@@ -30,7 +30,14 @@ export function normalizeAddSubscriptionPayload(
       `Subscription URL is too long (max ${MAX_SUBSCRIPTION_URL_LENGTH} characters)`,
     );
   }
-  return { name, url };
+  if (p.sendHwid !== undefined && typeof p.sendHwid !== 'boolean') {
+    throw new Error('Invalid HWID preference');
+  }
+  return {
+    name,
+    url,
+    ...(p.sendHwid === undefined ? {} : { sendHwid: p.sendHwid }),
+  };
 }
 
 export function normalizeUpdateSubscriptionPayload(
@@ -91,6 +98,12 @@ export function normalizeUpdateSubscriptionPayload(
     patch.enabled = enabledRaw;
   }
 
+  const sendHwid = p.sendHwid ?? nested.sendHwid;
+  if (sendHwid !== undefined) {
+    if (typeof sendHwid !== 'boolean')
+      throw new Error('Invalid HWID preference');
+    patch.sendHwid = sendHwid;
+  }
   return { id, patch };
 }
 

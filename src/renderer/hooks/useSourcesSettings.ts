@@ -4,6 +4,7 @@ import type { Subscription } from '@/shared/types';
 import {
   YANDEX_TRANSLATED_MOBILE_LIST_URL,
   wrapInYandexTranslate,
+  isYandexSubscriptionProxy,
 } from '@/shared/subscriptionUrls';
 
 /**
@@ -20,7 +21,20 @@ export function useSourcesSettings(isOpen: boolean) {
   const [newSubName, setNewSubName] = useState('');
   const [newSubUrl, setNewSubUrl] = useState('');
   // Off by default: Yandex sees the link and every server in the list.
-  const [newSubViaYandex, setNewSubViaYandex] = useState(false);
+  const [viaYandex, setViaYandex] = useState(false);
+  const [sendHwid, setSendHwid] = useState(false);
+  const [subscriptionError, setSubscriptionError] = useState<string | null>(
+    null,
+  );
+
+  const setNewSubViaYandex = useCallback((value: boolean) => {
+    setViaYandex(value);
+    if (value) setSendHwid(false);
+  }, []);
+  const setNewSubSendHwid = useCallback((value: boolean) => {
+    setSendHwid(value);
+    if (value) setViaYandex(false);
+  }, []);
   const [addError, setAddError] = useState<string | null>(null);
   const [isAdding, setIsAdding] = useState(false);
 
@@ -46,13 +60,28 @@ export function useSourcesSettings(isOpen: boolean) {
   }, [isOpen]);
 
   const toggleSubscription = useCallback(async (sub: Subscription) => {
+    setSubscriptionError(null);
     try {
       await window.electronAPI.updateSubscription({
         id: sub.id,
         patch: { enabled: !sub.enabled },
       });
     } catch (err) {
-      console.error('Failed to toggle subscription', err);
+      setSubscriptionError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  const toggleSubscriptionHwid = useCallback(async (sub: Subscription) => {
+    setSubscriptionError(null);
+    try {
+      await window.electronAPI.updateSubscription({
+        id: sub.id,
+        patch: { sendHwid: sub.sendHwid !== true },
+      });
+    } catch (error) {
+      setSubscriptionError(
+        error instanceof Error ? error.message : String(error),
+      );
     }
   }, []);
 
@@ -68,9 +97,7 @@ export function useSourcesSettings(isOpen: boolean) {
   const addSubscription = useCallback(async (): Promise<boolean> => {
     setAddError(null);
     const name = newSubName.trim();
-    const url = newSubViaYandex
-      ? wrapInYandexTranslate(newSubUrl)
-      : newSubUrl.trim();
+    const url = viaYandex ? wrapInYandexTranslate(newSubUrl) : newSubUrl.trim();
     if (!name) {
       setAddError(t('settings.sources.errors.nameRequired'));
       return false;
@@ -80,16 +107,26 @@ export function useSourcesSettings(isOpen: boolean) {
       return false;
     }
 
+    if (sendHwid && isYandexSubscriptionProxy(url)) {
+      setAddError(t('settings.sources.hwidDirectOnly'));
+      return false;
+    }
+
     setIsAdding(true);
     try {
-      const result = await window.electronAPI.addSubscription({ name, url });
+      const result = await window.electronAPI.addSubscription({
+        name,
+        url,
+        ...(sendHwid ? { sendHwid: true } : {}),
+      });
       if (!result.ok) {
         setAddError(result.error || t('settings.sources.errors.fetchFailed'));
         return false;
       }
       setNewSubName('');
       setNewSubUrl('');
-      setNewSubViaYandex(false);
+      setViaYandex(false);
+      setSendHwid(false);
       return true;
     } catch (err) {
       setAddError(
@@ -101,7 +138,7 @@ export function useSourcesSettings(isOpen: boolean) {
     } finally {
       setIsAdding(false);
     }
-  }, [newSubName, newSubUrl, newSubViaYandex, t]);
+  }, [newSubName, newSubUrl, viaYandex, sendHwid, t]);
 
   const importMobileList = useCallback(async () => {
     setImportMobileError(null);
@@ -165,8 +202,12 @@ export function useSourcesSettings(isOpen: boolean) {
     setNewSubName,
     newSubUrl,
     setNewSubUrl,
-    newSubViaYandex,
+    newSubViaYandex: viaYandex,
     setNewSubViaYandex,
+    newSubSendHwid: sendHwid,
+    setNewSubSendHwid,
+    subscriptionError,
+    toggleSubscriptionHwid,
     addError,
     setAddError,
     isAdding,

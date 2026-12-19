@@ -4,6 +4,7 @@ import { localizeError } from '@/shared/localizeError';
 import { useSourcesSettings } from '@/renderer/hooks/useSourcesSettings';
 import { Button, ErrorText, TextField } from '@/renderer/components/ui';
 import { ViaYandexToggle } from '@/renderer/components/ViaYandexToggle';
+import { HwidToggle } from '@/renderer/components/HwidToggle';
 
 interface EmptyStageProps {
   onOpenSources: () => void;
@@ -64,6 +65,10 @@ export const EmptyStage: React.FC<EmptyStageProps> = ({ onOpenSources }) => {
           <ViaYandexToggle
             checked={sources.newSubViaYandex}
             onChange={sources.setNewSubViaYandex}
+          />
+          <HwidToggle
+            checked={sources.newSubSendHwid}
+            onChange={sources.setNewSubSendHwid}
           />
           {sources.addError && (
             <ErrorText>{localize(sources.addError)}</ErrorText>

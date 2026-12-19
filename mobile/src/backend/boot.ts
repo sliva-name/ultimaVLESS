@@ -31,6 +31,12 @@ export async function bootBackend(): Promise<{
   configureElectronShim({ dataDir: info.dataDir, version: info.version });
   installNativeFetch();
   await loadAppStore();
+  const { setSubscriptionDeviceMetadata } =
+    await import('@/main/services/subscription/deviceHeaders');
+  setSubscriptionDeviceMetadata({
+    osVersion: info.osVersion,
+    deviceModel: info.deviceModel,
+  });
   setNetworkInterfaces((await UltimaCore.getNetworkInterfaces()).interfaces);
   void UltimaCore.addListener('networkChanged', (event) => {
     setNetworkInterfaces(event.interfaces);

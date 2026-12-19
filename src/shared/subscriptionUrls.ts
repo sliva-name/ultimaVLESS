@@ -18,6 +18,12 @@ const YANDEX_PROXY_HOSTS = new Set([
   'translated.turbopages.org',
 ]);
 
+/** These mirrors see requests themselves, not the original subscription server. */
+export function isYandexSubscriptionProxy(input: string): boolean {
+  const url = parseHttpsUrl(input.trim());
+  return url !== null && YANDEX_PROXY_HOSTS.has(url.hostname);
+}
+
 function parseHttpsUrl(input: string): URL | null {
   if (!input || /\s/.test(input)) return null;
   try {

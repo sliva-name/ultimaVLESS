@@ -114,6 +114,18 @@ export const es: ErrorPhrases = {
     'No se pudo contactar con el servidor de la suscripción ($<code>)',
   subscriptionTooLarge: 'La respuesta de la suscripción es demasiado grande',
   subscriptionEmpty: 'La suscripción devolvió una respuesta vacía',
+  subscriptionHwidPersist:
+    'No se pudo guardar el identificador de dispositivo de la suscripción',
+  subscriptionHwidRequired:
+    'Esta suscripción requiere HWID. Activa el identificador de dispositivo al añadirla o editarla.',
+  subscriptionHwidRejected:
+    'El proveedor no aceptó el identificador de dispositivo. Contacta con el proveedor.',
+  subscriptionHwidLimit:
+    'Se alcanzó el límite de dispositivos. Elimina uno que no uses o contacta con el proveedor.',
+  subscriptionHwidProxy:
+    'HWID solo está disponible para suscripciones directas. Desactiva Yandex Translate y usa la URL original.',
+  subscriptionPlaceholderServers:
+    'La suscripción solo devolvió servidores de aviso. Contacta con el proveedor.',
   subscriptionBadBase64:
     'La suscripción devolvió datos dañados (error de Base64)',
   subscriptionHtmlPage:

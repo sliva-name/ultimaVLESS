@@ -4,7 +4,11 @@ import {
   IPC_INVOKE_CHANNELS,
   SaveManualLinksResult,
 } from '@/shared/ipc';
-import { YANDEX_TRANSLATED_MOBILE_LIST_URL } from '@/shared/subscriptionUrls';
+import {
+  isYandexSubscriptionProxy,
+  YANDEX_TRANSLATED_MOBILE_LIST_URL,
+} from '@/shared/subscriptionUrls';
+import { HWID_PROXY_ERROR } from '@/main/services/subscription/hwidResponse';
 import { logger } from '@/main/services/LoggerService';
 import {
   HAPP_ENCRYPTED_LINK_ERROR,
@@ -12,6 +16,7 @@ import {
 } from '@/main/services/subscription/linkParsing';
 import type { SnapshotReason } from '@/main/runtime/SnapshotPublisher';
 import { IpcDependencies } from '@/main/ipc/dependencies';
+import type { RefreshSubscriptionResult } from '@/main/ipc/subscriptionRefresh';
 import {
   normalizeAddSubscriptionPayload,
   normalizeManualLinks,
@@ -25,7 +30,7 @@ interface RegisterSubscriptionHandlersParams {
   notifySnapshot: (reason?: SnapshotReason) => void;
   queueRefreshAllSubscriptions: (
     manualLinks: string,
-  ) => Promise<{ configCount: number; reason?: string }>;
+  ) => Promise<RefreshSubscriptionResult>;
   restartAutoRefreshTimer: () => void;
 }
 
@@ -40,7 +45,9 @@ export function registerSubscriptionHandlers({
     IPC_INVOKE_CHANNELS.addSubscription,
     async (event: IpcMainInvokeEvent, payload: unknown) => {
       assertTrustedSender(event);
-      const { name, url } = normalizeAddSubscriptionPayload(payload);
+      const { name, url, sendHwid } = normalizeAddSubscriptionPayload(payload);
+      if (sendHwid && isYandexSubscriptionProxy(url))
+        throw new Error(HWID_PROXY_ERROR);
       logger.info('IPC', 'add-subscription', {
         name,
         redactedUrl: redactUrl(url),
@@ -50,6 +57,7 @@ export function registerSubscriptionHandlers({
         name,
         url,
         enabled: true,
+        sendHwid,
       });
       notifySnapshot('subscriptions');
 
@@ -69,6 +77,7 @@ export function registerSubscriptionHandlers({
           ok: false,
           configCount: 0,
           error:
+            result.subscriptionErrors?.[sub.id] ||
             result.reason ||
             'No valid configuration links were found in the subscription',
           subscriptionId: sub.id,
@@ -91,22 +100,39 @@ export function registerSubscriptionHandlers({
       const { id, patch } = normalizeUpdateSubscriptionPayload(payload);
       logger.info('IPC', 'update-subscription', { id });
 
+      const current = deps.subscriptionRepository
+        .list()
+        .find((sub) => sub.id === id);
+      if (
+        patch.sendHwid === true &&
+        current &&
+        isYandexSubscriptionProxy(patch.url ?? current.url)
+      ) {
+        throw new Error(HWID_PROXY_ERROR);
+      }
       const updated = deps.subscriptionRepository.update(id, patch);
       if (!updated) {
         throw new Error(`Subscription not found: ${id}`);
       }
       notifySnapshot('subscriptions');
 
-      if (patch.url !== undefined || patch.enabled === true) {
-        const manualLinks = deps.subscriptionRepository.getManualLinks();
-        await queueRefreshAllSubscriptions(manualLinks);
-        restartAutoRefreshTimer();
-      } else if (patch.enabled === false) {
+      if (patch.enabled === false) {
         const existing = deps.serverRepository.list();
         const without = existing.filter((s) => s.subscriptionId !== id);
         deps.serverRepository.saveAll(without);
         notifySnapshot('subscriptions');
         restartAutoRefreshTimer();
+      } else if (
+        updated.enabled &&
+        (patch.url !== undefined ||
+          patch.enabled === true ||
+          patch.sendHwid !== undefined)
+      ) {
+        const manualLinks = deps.subscriptionRepository.getManualLinks();
+        const result = await queueRefreshAllSubscriptions(manualLinks);
+        restartAutoRefreshTimer();
+        const error = result.subscriptionErrors?.[id];
+        if (error) throw new Error(error);
       }
 
       return true;
@@ -148,7 +174,11 @@ export function registerSubscriptionHandlers({
       return {
         ok: result.configCount > 0,
         configCount: result.configCount,
-        error: result.reason,
+        error:
+          result.reason ??
+          (result.partialErrors?.length
+            ? result.partialErrors.join('; ')
+            : undefined),
       };
     },
   );

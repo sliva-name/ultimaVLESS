@@ -211,4 +211,84 @@ describe('Android backend', () => {
     expect(stored.servers).toHaveLength(2);
     expect(stored.manualLinksInput).toContain('vless://');
   });
+
+  it('handles HWID refusal and sends a stable opt-in identifier through native HTTP', async () => {
+    const previousHandler = core.httpHandler;
+    const url = 'https://provider.example/sub';
+    const requests: Record<string, string>[] = [];
+    let refuse = true;
+    core.httpHandler = (options) => {
+      if (options.url !== url) return previousHandler(options);
+      requests.push(options.headers ?? {});
+      return refuse
+        ? {
+            status: 200,
+            headers: {
+              'x-hwid-active': 'true',
+              'x-hwid-not-supported': 'true',
+              'x-hwid-limit': 'true',
+            },
+            body: 'vless://test@0.0.0.0:1#Notice',
+            truncated: false,
+          }
+        : {
+            status: 200,
+            headers: { 'x-hwid-active': 'true' },
+            body: REALITY_LINK('203.0.113.12', 'HWID'),
+            truncated: false,
+          };
+    };
+    try {
+      // Manual servers already exist: the error must belong to this new subscription.
+      const denied = await window.electronAPI.addSubscription({
+        name: 'HWID provider',
+        url,
+      });
+      expect(denied).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('requires HWID'),
+      });
+      expect(requests[0]['x-hwid']).toBeUndefined();
+      refuse = false;
+      const added = await window.electronAPI.addSubscription({
+        name: 'HWID provider',
+        url,
+        sendHwid: true,
+      });
+      expect(added.ok).toBe(true);
+      const id = requests[1]['x-hwid'];
+      expect(id).toMatch(/^[a-f0-9]{64}$/);
+      expect(requests[1]['x-device-os']).toBe('Android');
+      expect(requests[1]['user-agent']).toMatch(/^UltimaVLESS\//);
+      const stored = JSON.parse(core.state ?? '{}');
+      expect(stored.subscriptionIdentitySeed).toBeTruthy();
+      expect(stored.subscriptionIdentitySeed).not.toBe(id);
+      expect(
+        (await window.electronAPI.getAppSnapshot()).subscriptions.find(
+          (sub) => sub.id === added.subscriptionId,
+        )?.sendHwid,
+      ).toBe(true);
+      await window.electronAPI.refreshSubscriptions();
+      expect(requests.at(-1)?.['x-hwid']).toBe(id);
+      refuse = true;
+      const failedRefresh = await window.electronAPI.refreshSubscriptions();
+      expect(failedRefresh.error).toContain(
+        'did not accept the device identifier',
+      );
+      expect(
+        (await window.electronAPI.getAppSnapshot()).servers.some(
+          (server) => server.name === 'HWID',
+        ),
+      ).toBe(true);
+      refuse = false;
+      await window.electronAPI.updateSubscription({
+        id: added.subscriptionId,
+        patch: { sendHwid: false },
+      });
+      expect(requests.at(-1)?.['x-hwid']).toBeUndefined();
+      await window.electronAPI.deleteSubscription(added.subscriptionId);
+    } finally {
+      core.httpHandler = previousHandler;
+    }
+  });
 });

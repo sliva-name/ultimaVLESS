@@ -55,6 +55,7 @@ The mode can be switched while connected — the client reconnects to the same s
 **Servers and subscriptions**
 - HTTPS subscriptions: plain text, Base64 or Xray JSON configs. Turn them off without deleting, refresh them all at once; the client also refreshes them every 10 minutes.
 - If the subscription site is unreachable (for example, under whitelist blocking), a subscription can be fetched **through Yandex Translate**.
+- If a provider requires device binding, enable **Send device identifier (HWID)** for that subscription. It sends a stable provider-specific ID and available OS/model information, not hardware serial numbers. It is off by default, works with direct subscriptions only, and never forwards the ID to a different origin on redirects.
 - Links by hand — paste any text, everything else is dropped.
 - Servers are grouped by subscription, each with a country flag, protocol and transport.
 

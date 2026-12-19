@@ -32,6 +32,7 @@ export function createSubscriptionRepository(): SubscriptionRepository {
         name: data.name,
         url: data.url,
         enabled: data.enabled ?? true,
+        ...(data.sendHwid === true ? { sendHwid: true } : {}),
       };
       persist([...list(), sub]);
       logger.info('SubscriptionRepository', 'add', {
@@ -52,7 +53,16 @@ export function createSubscriptionRepository(): SubscriptionRepository {
       const existing = list();
       const index = existing.findIndex((sub) => sub.id === id);
       if (index === -1) return null;
-      const updated: Subscription = { ...existing[index], ...patch };
+      const current = existing[index]!;
+      const updated: Subscription = { ...current, ...patch };
+      // A replacement URL must not inherit consent for sharing its identifier.
+      if (
+        patch.url !== undefined &&
+        patch.url !== current.url &&
+        patch.sendHwid !== true
+      ) {
+        updated.sendHwid = false;
+      }
       const next = [...existing];
       next[index] = updated;
       persist(next);

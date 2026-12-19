@@ -104,6 +104,17 @@ export const tr: ErrorPhrases = {
   subscriptionUnreachable: 'Abonelik sunucusuna ulaşılamadı ($<code>)',
   subscriptionTooLarge: 'Abonelik yanıtı çok büyük',
   subscriptionEmpty: 'Abonelik boş bir yanıt döndürdü',
+  subscriptionHwidPersist: 'Abonelik cihaz tanımlayıcısı kaydedilemedi',
+  subscriptionHwidRequired:
+    'Bu abonelik HWID gerektirir. Eklerken veya düzenlerken cihaz tanımlayıcısını etkinleştirin.',
+  subscriptionHwidRejected:
+    'Sağlayıcı cihaz tanımlayıcısını kabul etmedi. Abonelik sağlayıcısıyla iletişime geçin.',
+  subscriptionHwidLimit:
+    'Abonelik cihaz sınırına ulaşıldı. Kullanılmayan bir cihazı kaldırın veya sağlayıcıyla iletişime geçin.',
+  subscriptionHwidProxy:
+    'HWID yalnızca doğrudan aboneliklerde kullanılabilir. Yandex Çeviri’yi kapatın ve orijinal adresi kullanın.',
+  subscriptionPlaceholderServers:
+    'Abonelik yalnızca yer tutucu sunucular döndürdü. Sağlayıcıyla iletişime geçin.',
   subscriptionBadBase64: 'Abonelik bozuk veri döndürdü (Base64 hatası)',
   subscriptionHtmlPage:
     'Abonelik adresi, sunucu bağlantısı içermeyen bir HTML sayfası açtı',

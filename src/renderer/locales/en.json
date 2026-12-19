@@ -5,13 +5,7 @@
       "subtitle": "Xray VPN Client"
     },
     "units": {
-      "bytes": [
-        "B",
-        "KB",
-        "MB",
-        "GB",
-        "TB"
-      ],
+      "bytes": ["B", "KB", "MB", "GB", "TB"],
       "perSecond": "{{value}}/s",
       "seconds": "{{count}} s",
       "minutes": "{{count}} min",
@@ -432,6 +426,12 @@
         "adding": "Adding...",
         "viaYandex": "Fetch through Yandex Translate",
         "viaYandexHint": "Helps under white lists, when the subscription site is unreachable. Yandex sees the link and the server list, so use it for public lists only.",
+        "hwid": "Send device identifier (HWID)",
+        "hwidHint": "Required by some providers. Shares a stable provider-specific ID and available OS/device-model information with the provider only. Not compatible with Yandex Translate.",
+        "hwidEnabled": "HWID enabled",
+        "enableHwid": "Enable HWID (send device ID)",
+        "disableHwid": "Disable HWID",
+        "hwidDirectOnly": "Use the original subscription URL without Yandex Translate to enable HWID.",
         "viaYandexNote": "via Yandex Translate",
         "openPreview": "Open preview and import mobile list",
         "manualConfigs": "Manual configs (multi-paste)",

@@ -5,13 +5,7 @@
       "subtitle": "Xray VPN 客户端"
     },
     "units": {
-      "bytes": [
-        "B",
-        "KB",
-        "MB",
-        "GB",
-        "TB"
-      ],
+      "bytes": ["B", "KB", "MB", "GB", "TB"],
       "perSecond": "{{value}}/s",
       "seconds": "{{count}} 秒",
       "minutes": "{{count}} 分钟",
@@ -428,6 +422,12 @@
         "adding": "正在添加...",
         "viaYandex": "通过 Yandex 翻译获取",
         "viaYandexHint": "在白名单下、当订阅网站无法访问时提供帮助。Yandex 会看到链接和服务器列表，因此请仅将其用于公开列表。",
+        "hwid": "发送设备标识符 (HWID)",
+        "hwidHint": "部分服务商要求此功能。仅向服务商发送其专用的稳定标识符以及可用的系统和型号信息。不兼容 Yandex 翻译。",
+        "hwidEnabled": "HWID 已启用",
+        "enableHwid": "启用 HWID（发送设备 ID）",
+        "disableHwid": "禁用 HWID",
+        "hwidDirectOnly": "请使用未经过 Yandex 翻译的原始订阅地址来启用 HWID。",
         "viaYandexNote": "通过 Yandex 翻译",
         "openPreview": "打开预览并导入移动端列表",
         "manualConfigs": "手动配置（批量粘贴）",

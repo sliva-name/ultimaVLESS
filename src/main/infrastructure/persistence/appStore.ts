@@ -22,6 +22,8 @@ const DEFAULT_SUBSCRIPTION_URL = YANDEX_TRANSLATED_MOBILE_LIST_URL;
 export interface AppStoreSchema {
   subscriptionUrl?: string;
   subscriptions: Subscription[];
+  /** Private installation seed; never included in the renderer snapshot. */
+  subscriptionIdentitySeed?: string;
   manualLinksInput: string;
   servers: VlessConfig[];
   serverPings?: Record<
@@ -68,6 +70,16 @@ export function getAppStore(): Store<AppStoreSchema> {
   migrateLegacySubscriptionUrl(appStore);
   logger.info('AppStore', 'Initialized', { path: appStore.path });
   return appStore;
+}
+
+/** Persist before sending an identifier; a failed add must reuse the same seed. */
+export async function getSubscriptionIdentitySeed(): Promise<string> {
+  const store = getAppStore();
+  const existing = store.get('subscriptionIdentitySeed');
+  if (typeof existing === 'string' && existing.length > 0) return existing;
+  const seed = randomUUID();
+  store.set('subscriptionIdentitySeed', seed);
+  return seed;
 }
 
 function migrateLegacySubscriptionUrl(store: Store<AppStoreSchema>): void {

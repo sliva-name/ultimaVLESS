@@ -3,6 +3,7 @@ import { Layers, Plus, Smartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Subscription, VlessConfig } from '@/shared/types';
 import { localizeError } from '@/shared/localizeError';
+import { isYandexSubscriptionProxy } from '@/shared/subscriptionUrls';
 import { partitionServers } from '@/renderer/components/sidebarModel';
 import type { useSourcesSettings } from '@/renderer/hooks/useSourcesSettings';
 import { BottomSheet } from '../BottomSheet';
@@ -31,8 +32,9 @@ const SUBSCRIPTION_TONES: Tone[] = ['info', 'ok', 'warn', 'bad', 'teal'];
 const SubscriptionMenu: React.FC<{
   subscription: Subscription;
   onToggle: () => void;
+  onToggleHwid: () => void;
   onDelete: () => void;
-}> = ({ subscription, onToggle, onDelete }) => {
+}> = ({ subscription, onToggle, onToggleHwid, onDelete }) => {
   const { t } = useTranslation();
   return (
     <PopupMenu
@@ -47,6 +49,19 @@ const SubscriptionMenu: React.FC<{
           ),
           onSelect: onToggle,
         },
+        ...(!isYandexSubscriptionProxy(subscription.url) ||
+        subscription.sendHwid
+          ? [
+              {
+                label: t(
+                  subscription.sendHwid
+                    ? 'settings.sources.disableHwid'
+                    : 'settings.sources.enableHwid',
+                ),
+                onSelect: onToggleHwid,
+              },
+            ]
+          : []),
         {
           label: t('settings.sources.removeSubscription'),
           onSelect: onDelete,
@@ -85,6 +100,11 @@ export const SourcesPage: React.FC<SourcesPageProps> = ({
         {refreshError && (
           <ErrorText>{localizeError(refreshError, i18n.language)}</ErrorText>
         )}
+        {sources.subscriptionError && (
+          <ErrorText>
+            {localizeError(sources.subscriptionError, i18n.language)}
+          </ErrorText>
+        )}
         {subscriptions.length > 0 ? (
           <RowGroup>
             {subscriptions.map((subscription) => (
@@ -112,17 +132,27 @@ export const SourcesPage: React.FC<SourcesPageProps> = ({
                       }
                 }
                 hint={
-                  subscription.enabled
-                    ? t('mobile.count.servers', {
-                        count: counts.get(subscription.id)?.length ?? 0,
-                      })
-                    : undefined
+                  [
+                    subscription.enabled
+                      ? t('mobile.count.servers', {
+                          count: counts.get(subscription.id)?.length ?? 0,
+                        })
+                      : '',
+                    subscription.sendHwid
+                      ? t('settings.sources.hwidEnabled')
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || undefined
                 }
                 trailing={
                   <SubscriptionMenu
                     subscription={subscription}
                     onToggle={() =>
                       void sources.toggleSubscription(subscription)
+                    }
+                    onToggleHwid={() =>
+                      void sources.toggleSubscriptionHwid(subscription)
                     }
                     onDelete={() =>
                       void sources.deleteSubscription(subscription.id)
@@ -134,6 +164,9 @@ export const SourcesPage: React.FC<SourcesPageProps> = ({
           </RowGroup>
         ) : (
           <Foot>{t('settings.sources.noSubscriptions')}</Foot>
+        )}
+        {subscriptions.some((sub) => !isYandexSubscriptionProxy(sub.url)) && (
+          <Foot>{t('settings.sources.hwidHint')}</Foot>
         )}
         <WideButton icon={Plus} tone="acc" onClick={onAddSubscription}>
           {t('settings.sources.addSubscription')}
@@ -268,6 +301,21 @@ export const SubscriptionSheet: React.FC<{
               checked={sources.newSubViaYandex}
               onChange={sources.setNewSubViaYandex}
               label={t('settings.sources.viaYandex')}
+            />
+          </div>
+          <div className="flex items-center gap-3.5">
+            <span className="flex-1 min-w-0 flex flex-col">
+              <span className="text-[15px] leading-5 font-medium">
+                {t('settings.sources.hwid')}
+              </span>
+              <span className="mt-0.5 text-[13px] leading-[18px] text-fg3">
+                {t('settings.sources.hwidHint')}
+              </span>
+            </span>
+            <Switch
+              checked={sources.newSubSendHwid}
+              onChange={sources.setNewSubSendHwid}
+              label={t('settings.sources.hwid')}
             />
           </div>
           {sources.addError && (

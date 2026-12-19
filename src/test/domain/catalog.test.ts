@@ -131,6 +131,40 @@ describe('catalog refresh', () => {
     expect(deps.serverRepository.saveAll).not.toHaveBeenCalled();
   });
 
+  it('removes legacy placeholder notices when HWID prevents a refresh', async () => {
+    const subscription = makeSubscription({ sendHwid: true });
+    const notice = makeServer({
+      uuid: 'notice',
+      address: '0.0.0.0',
+      port: 1,
+      source: 'subscription',
+      subscriptionId: subscription.id,
+    });
+    const { deps, manager } = createRefresh({
+      subscriptionRepository: {
+        list: vi.fn(() => [subscription]),
+        getManualLinks: vi.fn(() => ''),
+      },
+      serverRepository: { list: vi.fn(() => [notice]), saveAll: vi.fn() },
+      subscriptionService: {
+        fetchAndParseDetailed: vi.fn(async () => {
+          throw new Error('device limit');
+        }),
+        parseDirectLinksFromText: vi.fn(() => []),
+      },
+    });
+    const result = await manager.queueRefreshAllSubscriptions('');
+    expect(result).toMatchObject({
+      configCount: 0,
+      subscriptionErrors: { [subscription.id]: 'device limit' },
+    });
+    expect(deps.subscriptionService.fetchAndParseDetailed).toHaveBeenCalledWith(
+      subscription.url,
+      { sendHwid: true },
+    );
+    expect(deps.serverRepository.saveAll).toHaveBeenCalledWith([]);
+  });
+
   it('does not talk to the renderer window when refresh fails', async () => {
     const { deps, manager } = createRefresh({
       subscriptionService: {

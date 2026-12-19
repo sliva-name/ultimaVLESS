@@ -18,6 +18,21 @@ import {
 } from './subscription/htmlResponse';
 import { redactUrl } from '@/main/utils/redactUrl';
 import { isPrivateOrReservedHost } from '@/shared/networkAddresses';
+import { isYandexSubscriptionProxy } from '@/shared/subscriptionUrls';
+import {
+  subscriptionDeviceHeaders,
+  subscriptionUserAgent,
+} from './subscription/deviceHeaders';
+import {
+  checkHwidResponse,
+  HWID_PROXY_ERROR,
+  isPlaceholderSubscriptionServer,
+  PLACEHOLDER_SERVERS_ERROR,
+} from './subscription/hwidResponse';
+
+export interface SubscriptionFetchOptions {
+  sendHwid?: boolean;
+}
 
 /** translate.yandex.ru often expects a browser-like client for the full HTML body. */
 const YANDEX_TRANSLATE_FETCH_HEADERS: Record<string, string> = {
@@ -170,7 +185,7 @@ export class SubscriptionService {
 
   private async fetchValidatedResponse(
     url: URL,
-    init?: RequestInit,
+    deviceHeaders?: Record<string, string>,
   ): Promise<Response> {
     let currentUrl = url;
 
@@ -183,7 +198,16 @@ export class SubscriptionService {
         currentUrl.toString(),
         SubscriptionService.FETCH_TIMEOUT_MS,
         {
-          ...init,
+          headers: {
+            ...(isYandexTranslateHost(currentUrl.hostname)
+              ? YANDEX_TRANSLATE_FETCH_HEADERS
+              : { 'User-Agent': subscriptionUserAgent() }),
+            // Never disclose a device identifier to a different origin, including mirrors.
+            ...(currentUrl.origin === url.origin &&
+            !isYandexSubscriptionProxy(currentUrl.href)
+              ? deviceHeaders
+              : undefined),
+          },
           redirect: 'manual',
         },
       );
@@ -211,12 +235,23 @@ export class SubscriptionService {
 
   public async fetchAndParseDetailed(
     url: string,
+    options: SubscriptionFetchOptions = {},
   ): Promise<{ configs: VlessConfig[]; extractedLinks: string[] }> {
     logger.info('SubscriptionService', 'fetchAndParse called', {
       redactedUrl: redactUrl(url),
     });
     try {
-      return await this.fetchAndParseDetailedUnchecked(url);
+      const result = await this.fetchAndParseDetailedUnchecked(url, options);
+      if (this.isSingleHttpUrlInput(url)) {
+        const configs = result.configs.filter(
+          (config) => !isPlaceholderSubscriptionServer(config),
+        );
+        if (result.configs.length > 0 && configs.length === 0) {
+          throw new Error(PLACEHOLDER_SERVERS_ERROR);
+        }
+        return { ...result, configs };
+      }
+      return result;
     } catch (error) {
       const e = error instanceof Error ? error : new Error(String(error));
       logger.error('SubscriptionService', 'fetchAndParse failed', e);
@@ -226,6 +261,7 @@ export class SubscriptionService {
 
   private async fetchAndParseDetailedUnchecked(
     url: string,
+    options: SubscriptionFetchOptions,
   ): Promise<{ configs: VlessConfig[]; extractedLinks: string[] }> {
     // Treat the input as direct links only when it is NOT a single valid
     // http(s) URL — a remote subscription URL may incidentally contain a
@@ -246,6 +282,8 @@ export class SubscriptionService {
     }
 
     const validatedUrl = await this.validateRemoteSubscriptionUrl(url);
+    const viaProxy = isYandexSubscriptionProxy(validatedUrl.href);
+    if (options.sendHwid && viaProxy) throw new Error(HWID_PROXY_ERROR);
     const yandexHtml = isYandexTranslateHost(validatedUrl.hostname);
     if (yandexHtml) {
       logger.info(
@@ -255,8 +293,11 @@ export class SubscriptionService {
     }
     const response = await this.fetchValidatedResponse(
       validatedUrl,
-      yandexHtml ? { headers: YANDEX_TRANSLATE_FETCH_HEADERS } : undefined,
+      options.sendHwid
+        ? await subscriptionDeviceHeaders(validatedUrl)
+        : undefined,
     );
+    checkHwidResponse(response.headers, options.sendHwid === true, viaProxy);
     if (!response.ok) {
       throw new Error(`Subscription request failed: HTTP ${response.status}`);
     }
@@ -408,8 +449,11 @@ export class SubscriptionService {
     );
   }
 
-  public async fetchAndParse(url: string): Promise<VlessConfig[]> {
-    const result = await this.fetchAndParseDetailed(url);
+  public async fetchAndParse(
+    url: string,
+    options?: SubscriptionFetchOptions,
+  ): Promise<VlessConfig[]> {
+    const result = await this.fetchAndParseDetailed(url, options);
     return result.configs;
   }
 
