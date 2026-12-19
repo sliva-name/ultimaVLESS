@@ -621,6 +621,25 @@
         "resetDefaults": "Restablecer valores predeterminados"
       },
       "diagnostics": {
+        "deviceProfile": {
+          "title": "Perfil de prueba del dispositivo",
+          "hint": "Se genera un HWID sintético independiente. Este JSON solo sirve para diagnósticos y pruebas sin conexión. Importarlo no cambia el HWID real ni afecta a las descargas de suscripciones.",
+          "saved": "Perfil guardado localmente.",
+          "invalid": "JSON del perfil de prueba no válido.",
+          "failed": "No se pudo completar la operación.",
+          "os": "Sistema operativo",
+          "osVersion": "Versión del sistema",
+          "model": "Modelo del dispositivo",
+          "generate": "Generar perfil",
+          "export": "Exportar JSON",
+          "copy": "Copiar JSON",
+          "clear": "Borrar",
+          "json": "JSON para importar",
+          "import": "Importar JSON",
+          "openFile": "Abrir archivo JSON",
+          "exported": "Exportación preparada.",
+          "copied": "JSON copiado."
+        },
         "monitoring": "Monitorización de la conexión",
         "autoSwitching": "Cambio automático de servidor",
         "autoSwitchingDesc": "Cambiar a otro servidor cuando el actual parece estar bloqueado.",

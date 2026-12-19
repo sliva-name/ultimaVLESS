@@ -133,6 +133,15 @@ export function createElectronApiMock(
       scan: { supported: true, apps: [] },
     })),
     getLogs: vi.fn(async () => ''),
+    createDeviceTestProfile: vi.fn(async () => ({
+      kind: 'ultima-device-test-profile' as const,
+      schemaVersion: 1 as const,
+      hwid: 'test-example',
+      os: 'Windows',
+      osVersion: '11',
+      deviceModel: null,
+      userAgent: 'UltimaVLESS/test',
+    })),
     openLogFolder: vi.fn(async () => true),
     openExternalUrl: vi.fn(async (_url: string) => true),
     importMobileWhiteListSubscription: vi.fn(async () => ({

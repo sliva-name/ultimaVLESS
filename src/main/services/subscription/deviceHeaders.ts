@@ -42,17 +42,25 @@ export function deriveSubscriptionHwid(seed: string, origin: string): string {
     .digest('hex');
 }
 
+/** Non-unique metadata only; does not load or generate a subscription identity. */
+export function subscriptionDeviceMetadata() {
+  const platform = os.platform();
+  return {
+    os: DEVICE_OS[platform] ?? platform,
+    osVersion: safeHeader(nativeMetadata.osVersion ?? os.release?.()) ?? null,
+    deviceModel: safeHeader(nativeMetadata.deviceModel) ?? null,
+  };
+}
+
 export async function subscriptionDeviceHeaders(
   url: URL,
 ): Promise<Record<string, string>> {
   const seed = await getSubscriptionIdentitySeed();
-  const platform = os.platform();
-  const version = safeHeader(nativeMetadata.osVersion ?? os.release?.());
-  const model = safeHeader(nativeMetadata.deviceModel);
+  const { os, osVersion, deviceModel } = subscriptionDeviceMetadata();
   return {
     'x-hwid': deriveSubscriptionHwid(seed, url.origin),
-    'x-device-os': DEVICE_OS[platform] ?? platform,
-    ...(version ? { 'x-ver-os': version } : {}),
-    ...(model ? { 'x-device-model': model } : {}),
+    'x-device-os': os,
+    ...(osVersion ? { 'x-ver-os': osVersion } : {}),
+    ...(deviceModel ? { 'x-device-model': deviceModel } : {}),
   };
 }

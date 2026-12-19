@@ -617,6 +617,25 @@
         "resetDefaults": "Reset to defaults"
       },
       "diagnostics": {
+        "deviceProfile": {
+          "title": "Device test profile",
+          "hint": "A separate synthetic HWID is generated. This JSON is for offline diagnostics and testing only. Importing it does not change the live HWID or affect subscription downloads.",
+          "saved": "Profile saved locally.",
+          "invalid": "Invalid device test profile JSON.",
+          "failed": "Could not complete the operation.",
+          "os": "OS",
+          "osVersion": "OS version",
+          "model": "Device model",
+          "generate": "Generate test profile",
+          "export": "Export JSON",
+          "copy": "Copy JSON",
+          "clear": "Clear",
+          "json": "JSON to import",
+          "import": "Import JSON",
+          "openFile": "Open JSON file",
+          "exported": "Export prepared.",
+          "copied": "JSON copied."
+        },
         "monitoring": "Connection monitoring",
         "autoSwitching": "Auto server switching",
         "autoSwitchingDesc": "Switch to another server when the current one looks blocked.",
