@@ -228,6 +228,41 @@ describe('app shell', () => {
     );
   });
 
+  it('sends HWID consent only for direct subscriptions and resets it after a successful add', async () => {
+    const electronApi = renderApp(makeAppSnapshot());
+    const url = 'https://provider.example/sub';
+    fireEvent.change(await screen.findByLabelText('Адрес подписки'), {
+      target: { value: url },
+    });
+    fireEvent.change(screen.getByLabelText('Название'), {
+      target: { value: 'HWID' },
+    });
+    const viaYandex = screen.getByRole('switch', {
+      name: 'Загружать через Яндекс Переводчик',
+    });
+    const hwid = screen.getByRole('switch', {
+      name: 'Передавать идентификатор устройства (HWID)',
+    });
+    expect(hwid).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(hwid);
+    expect(hwid).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(viaYandex);
+    expect(hwid).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(hwid);
+    expect(viaYandex).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Добавить и загрузить' }),
+    );
+    await waitFor(() =>
+      expect(electronApi.addSubscription).toHaveBeenCalledWith({
+        name: 'HWID',
+        url,
+        sendHwid: true,
+      }),
+    );
+    await waitFor(() => expect(hwid).toHaveAttribute('aria-checked', 'false'));
+  });
+
   it('offers a downloaded update in the title bar', async () => {
     const electronApi = renderApp(snapshotWith('idle'));
     await waitFor(() => expect(electronApi.getUpdateStatus).toHaveBeenCalled());

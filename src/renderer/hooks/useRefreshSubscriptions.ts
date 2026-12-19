@@ -12,7 +12,7 @@ export function useRefreshSubscriptions() {
     setRefreshing(true);
     try {
       const result = await window.electronAPI.refreshSubscriptions();
-      if (!result.ok && result.error) setRefreshError(result.error);
+      if (result.error) setRefreshError(result.error);
     } catch (err) {
       setRefreshError(
         err instanceof Error

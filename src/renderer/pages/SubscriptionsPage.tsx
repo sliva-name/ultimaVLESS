@@ -1,6 +1,7 @@
 import React, { useId, useMemo, useState } from 'react';
 import {
   Layers,
+  Fingerprint,
   PauseCircle,
   PlayCircle,
   Smartphone,
@@ -8,7 +9,10 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { localizeError } from '@/shared/localizeError';
-import { unwrapYandexTranslate } from '@/shared/subscriptionUrls';
+import {
+  isYandexSubscriptionProxy,
+  unwrapYandexTranslate,
+} from '@/shared/subscriptionUrls';
 import { useServers } from '@/renderer/hooks/useAppSnapshot';
 import { useSourcesSettings } from '@/renderer/hooks/useSourcesSettings';
 import { useRefreshSubscriptions } from '@/renderer/hooks/useRefreshSubscriptions';
@@ -18,6 +22,7 @@ import {
   getSubscriptionColor,
 } from '@/renderer/components/sidebarModel';
 import { ViaYandexToggle } from '@/renderer/components/ViaYandexToggle';
+import { HwidToggle } from '@/renderer/components/HwidToggle';
 import {
   Button,
   ErrorText,
@@ -144,6 +149,10 @@ export const SubscriptionsPage: React.FC = () => {
             checked={sources.newSubViaYandex}
             onChange={sources.setNewSubViaYandex}
           />
+          <HwidToggle
+            checked={sources.newSubSendHwid}
+            onChange={sources.setNewSubSendHwid}
+          />
           {sources.addError && (
             <ErrorText>{localize(sources.addError)}</ErrorText>
           )}
@@ -172,6 +181,9 @@ export const SubscriptionsPage: React.FC = () => {
         }
       >
         {refreshError && <ErrorText>{localize(refreshError)}</ErrorText>}
+        {sources.subscriptionError && (
+          <ErrorText>{localize(sources.subscriptionError)}</ErrorText>
+        )}
         {subscriptions.length > 0 ? (
           <RowGroup>
             {subscriptions.map((subscription) => {
@@ -196,6 +208,8 @@ export const SubscriptionsPage: React.FC = () => {
                     <>
                       {state.hint}
                       {viaYandex && ` · ${t('settings.sources.viaYandexNote')}`}
+                      {subscription.sendHwid &&
+                        ` · ${t('settings.sources.hwidEnabled')}`}
                       <span className="block font-mono text-[11px] leading-4 text-fg3 truncate">
                         {viaYandex ?? subscription.url}
                       </span>
@@ -220,6 +234,32 @@ export const SubscriptionsPage: React.FC = () => {
                             onSelect: () =>
                               void sources.toggleSubscription(subscription),
                           },
+                          ...(!isYandexSubscriptionProxy(subscription.url) ||
+                          subscription.sendHwid
+                            ? [
+                                {
+                                  label: t(
+                                    subscription.sendHwid
+                                      ? 'settings.sources.disableHwid'
+                                      : 'settings.sources.enableHwid',
+                                  ),
+                                  icon: Fingerprint,
+                                  onSelect: () =>
+                                    void sources.toggleSubscriptionHwid(
+                                      subscription,
+                                    ),
+                                  confirm: subscription.sendHwid
+                                    ? undefined
+                                    : {
+                                        title: t('settings.sources.enableHwid'),
+                                        body: t('settings.sources.hwidHint'),
+                                        action: t(
+                                          'settings.sources.enableHwid',
+                                        ),
+                                      },
+                                },
+                              ]
+                            : []),
                           MenuSeparator,
                           {
                             label: t('servers.deleteSubscription'),

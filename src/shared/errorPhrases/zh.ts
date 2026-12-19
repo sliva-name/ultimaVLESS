@@ -92,6 +92,14 @@ export const zh: ErrorPhrases = {
   subscriptionUnreachable: '无法连接到订阅服务器（$<code>）',
   subscriptionTooLarge: '订阅响应过大',
   subscriptionEmpty: '订阅返回了空响应',
+  subscriptionHwidPersist: '无法保存订阅的设备标识符',
+  subscriptionHwidRequired: '此订阅需要 HWID。添加或编辑时请启用设备标识符。',
+  subscriptionHwidRejected: '服务商未接受设备标识符。请联系订阅服务商。',
+  subscriptionHwidLimit:
+    '已达到订阅的设备数量限制。请移除不使用的设备或联系服务商。',
+  subscriptionHwidProxy:
+    'HWID 仅适用于直连订阅。请关闭 Yandex 翻译并使用原始订阅地址。',
+  subscriptionPlaceholderServers: '订阅仅返回占位服务器。请联系订阅服务商。',
   subscriptionBadBase64: '订阅返回了损坏的数据（Base64 错误）',
   subscriptionHtmlPage: '订阅地址打开的是一个没有服务器链接的 HTML 页面',
   subscriptionPrivateIp: '订阅地址指向本地 IP',

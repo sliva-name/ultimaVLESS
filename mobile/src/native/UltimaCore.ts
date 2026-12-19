@@ -110,6 +110,8 @@ export interface AppInfo {
   coreVersion: string;
   abi: string;
   sdkInt: number;
+  osVersion?: string;
+  deviceModel?: string;
 }
 
 export interface UpdateProgress {

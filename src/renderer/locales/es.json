@@ -5,13 +5,7 @@
       "subtitle": "Cliente VPN Xray"
     },
     "units": {
-      "bytes": [
-        "B",
-        "KB",
-        "MB",
-        "GB",
-        "TB"
-      ],
+      "bytes": ["B", "KB", "MB", "GB", "TB"],
       "perSecond": "{{value}}/s",
       "seconds": "{{count}} s",
       "minutes": "{{count}} min",
@@ -436,6 +430,12 @@
         "adding": "Añadiendo...",
         "viaYandex": "Obtener a través de Yandex Traductor",
         "viaYandexHint": "Ayuda bajo listas blancas cuando el sitio de suscripción no está accesible. Yandex ve el enlace y la lista de servidores, así que úselo solo para listas públicas.",
+        "hwid": "Enviar identificador de dispositivo (HWID)",
+        "hwidHint": "Algunos proveedores lo requieren. Comparte únicamente con el proveedor un ID estable específico de su dominio y la información disponible del sistema y modelo. No es compatible con Yandex Translate.",
+        "hwidEnabled": "HWID activado",
+        "enableHwid": "Activar HWID (enviar ID)",
+        "disableHwid": "Desactivar HWID",
+        "hwidDirectOnly": "Usa la URL original sin Yandex Translate para activar HWID.",
         "viaYandexNote": "a través de Yandex Traductor",
         "openPreview": "Abrir vista previa e importar lista del móvil",
         "manualConfigs": "Configuraciones manuales (pegado múltiple)",

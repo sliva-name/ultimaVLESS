@@ -103,7 +103,9 @@ class UltimaCorePlugin : Plugin() {
                 .put("dataDir", context.filesDir.absolutePath)
                 .put("coreVersion", CoreRuntime.coreVersion(context))
                 .put("abi", Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown")
-                .put("sdkInt", Build.VERSION.SDK_INT),
+                .put("sdkInt", Build.VERSION.SDK_INT)
+                .put("osVersion", Build.VERSION.RELEASE)
+                .put("deviceModel", Build.MODEL),
         )
     }
 

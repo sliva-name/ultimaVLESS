@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getAppStore } from '@/main/infrastructure/persistence/appStore';
+import {
+  getAppStore,
+  getSubscriptionIdentitySeed,
+} from '@/main/infrastructure/persistence/appStore';
 import { createServerRepository } from '@/main/infrastructure/persistence/ElectronServerRepository';
 import { createSubscriptionRepository } from '@/main/infrastructure/persistence/ElectronSubscriptionRepository';
 import { makeServer, makeSubscription } from '@/test/factories';
@@ -110,5 +113,35 @@ describe('repository read caching over electron-store', () => {
     expect(repository.list().map((sub) => sub.id)).toContain(added.id);
     repository.setManualLinks('vless://y');
     expect(repository.getManualLinks()).toBe('vless://y');
+  });
+
+  it('stores the HWID seed once and does not change it during subsequent reads', async () => {
+    const setMock = store.set as unknown as ReturnType<typeof vi.fn>;
+    setMock.mockImplementation((key: string, value: unknown) => {
+      data[key] = value;
+    });
+    const first = await getSubscriptionIdentitySeed();
+    expect(first).toBeTruthy();
+    expect(await getSubscriptionIdentitySeed()).toBe(first);
+    expect(setMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists HWID opt-in and resets it when a subscription URL is replaced', () => {
+    const repository = createSubscriptionRepository();
+    const added = repository.add({
+      name: 'Provider',
+      url: 'https://provider.example/sub',
+      sendHwid: true,
+    });
+    expect(repository.list().find((sub) => sub.id === added.id)?.sendHwid).toBe(
+      true,
+    );
+    expect(
+      repository.update(added.id, { url: 'https://other.example/sub' })
+        ?.sendHwid,
+    ).toBe(false);
+    expect(repository.update(added.id, { sendHwid: true })?.sendHwid).toBe(
+      true,
+    );
   });
 });

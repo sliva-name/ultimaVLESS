@@ -3,6 +3,8 @@ export interface Subscription {
   name: string;
   url: string;
   enabled: boolean;
+  /** Opt-in to sending a provider-scoped installation identifier. */
+  sendHwid?: boolean;
 }
 
 import type { XrayConfig } from './xray-types';

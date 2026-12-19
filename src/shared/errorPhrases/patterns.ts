@@ -132,6 +132,17 @@ export const ERROR_PATTERNS = {
     /Could not reach the subscription server \((?<code>[^)]+)\)/g,
   subscriptionTooLarge: /Subscription response is too large/g,
   subscriptionEmpty: /Empty response from subscription URL/g,
+  subscriptionHwidPersist: /Could not save the subscription device identifier/g,
+  subscriptionHwidRequired:
+    /This subscription requires HWID\. Enable the device identifier when adding or editing it\./g,
+  subscriptionHwidRejected:
+    /The provider did not accept the device identifier\. Contact the subscription provider\./g,
+  subscriptionHwidLimit:
+    /The subscription device limit has been reached\. Remove an unused device or contact the provider\./g,
+  subscriptionHwidProxy:
+    /HWID is available only for direct subscriptions\. Disable Yandex Translate and use the original subscription URL\./g,
+  subscriptionPlaceholderServers:
+    /The subscription returned only placeholder servers\. Contact the subscription provider\./g,
   subscriptionBadBase64: /Invalid Base64 response/g,
   subscriptionHtmlPage:
     /Subscription URL returned an HTML page without proxy links/g,

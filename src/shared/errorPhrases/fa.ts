@@ -102,6 +102,17 @@ export const fa: ErrorPhrases = {
   subscriptionUnreachable: 'ارتباط با سرور اشتراک برقرار نشد ($<code>)',
   subscriptionTooLarge: 'پاسخ اشتراک بیش از حد بزرگ است',
   subscriptionEmpty: 'اشتراک پاسخ خالی برگرداند',
+  subscriptionHwidPersist: 'ذخیره شناسه دستگاه اشتراک ممکن نبود',
+  subscriptionHwidRequired:
+    'این اشتراک به HWID نیاز دارد. هنگام افزودن یا ویرایش، شناسه دستگاه را فعال کنید.',
+  subscriptionHwidRejected:
+    'ارائه‌دهنده شناسه دستگاه را نپذیرفت. با ارائه‌دهنده تماس بگیرید.',
+  subscriptionHwidLimit:
+    'تعداد دستگاه‌های اشتراک به حد مجاز رسیده است. یک دستگاه غیرضروری را حذف کنید یا با ارائه‌دهنده تماس بگیرید.',
+  subscriptionHwidProxy:
+    'HWID فقط برای اشتراک مستقیم در دسترس است. مترجم یاندکس را غیرفعال کنید و از نشانی اصلی استفاده کنید.',
+  subscriptionPlaceholderServers:
+    'اشتراک فقط سرورهای جایگزین غیرواقعی برگرداند. با ارائه‌دهنده تماس بگیرید.',
   subscriptionBadBase64: 'اشتراک دادهٔ خراب برگرداند (خطای Base64)',
   subscriptionHtmlPage: 'نشانی اشتراک یک صفحهٔ HTML بدون پیوند سرور باز کرد',
   subscriptionPrivateIp: 'نشانی اشتراک به یک IP محلی اشاره می‌کند',

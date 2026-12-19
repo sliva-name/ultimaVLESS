@@ -11,6 +11,7 @@ export interface DisconnectResult {
 export interface AddSubscriptionPayload {
   name: string;
   url: string;
+  sendHwid?: boolean;
 }
 
 export interface UpdateSubscriptionPayload {
@@ -19,6 +20,7 @@ export interface UpdateSubscriptionPayload {
     name?: string;
     url?: string;
     enabled?: boolean;
+    sendHwid?: boolean;
   };
 }
 

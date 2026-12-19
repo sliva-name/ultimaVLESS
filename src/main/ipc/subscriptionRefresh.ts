@@ -15,11 +15,13 @@ import {
   preserveActiveServerIfNeeded,
 } from './refreshUtils';
 import { redactUrl } from './validators';
+import { isPlaceholderSubscriptionServer } from '@/main/services/subscription/hwidResponse';
 
-type RefreshSubscriptionResult = {
+export type RefreshSubscriptionResult = {
   configCount: number;
   reason?: string;
   partialErrors?: string[];
+  subscriptionErrors?: Record<string, string>;
 };
 
 interface SubscriptionRefreshManagerDeps {
@@ -36,7 +38,10 @@ interface SubscriptionRefreshManagerDeps {
     peekPendingTunReconnect?: () => string | null;
   };
   subscriptionService: {
-    fetchAndParseDetailed: (url: string) => Promise<{ configs: VlessConfig[] }>;
+    fetchAndParseDetailed: (
+      url: string,
+      options?: { sendHwid?: boolean },
+    ) => Promise<{ configs: VlessConfig[] }>;
     parseDirectLinksFromText: (text: string) => VlessConfig[];
   };
   connectionManager: {
@@ -123,6 +128,7 @@ export function createSubscriptionRefreshManager(
     const configs: VlessConfig[] = [];
     const partialErrorsByIndex: Array<string | null> = enabled.map(() => null);
     const failedSubscriptionIds = new Set<string>();
+    const subscriptionErrors: Record<string, string> = Object.create(null);
     const subscriptionConfigsByIndex: VlessConfig[][] = enabled.map(() => []);
 
     let nextSubscriptionIndex = 0;
@@ -137,6 +143,7 @@ export function createSubscriptionRefreshManager(
         try {
           const result = await deps.subscriptionService.fetchAndParseDetailed(
             sub.url.trim(),
+            { sendHwid: sub.sendHwid === true },
           );
           subscriptionConfigsByIndex[index] = result.configs.map((cfg) => ({
             ...cfg,
@@ -151,6 +158,7 @@ export function createSubscriptionRefreshManager(
           const msg = error instanceof Error ? error.message : String(error);
           partialErrorsByIndex[index] = `${sub.name}: ${msg}`;
           failedSubscriptionIds.add(sub.id);
+          subscriptionErrors[sub.id] = msg;
           logger.error(
             'IPC',
             `Failed to fetch subscription "${sub.name}"`,
@@ -187,7 +195,16 @@ export function createSubscriptionRefreshManager(
       total: refreshedConfigs.length,
     });
 
-    const existingServers = deps.serverRepository.list();
+    const storedServers = deps.serverRepository.list();
+    // Older versions could import a provider's VLESS-shaped error notices.
+    // Do not preserve these rows during a failed refresh, unlike real servers.
+    const existingServers = storedServers.filter(
+      (server) =>
+        !(
+          server.source === 'subscription' &&
+          isPlaceholderSubscriptionServer(server)
+        ),
+    );
 
     let mergedConfigs = refreshedConfigs;
     if (failedSubscriptionIds.size > 0) {
@@ -256,10 +273,20 @@ export function createSubscriptionRefreshManager(
     // not fetched: an empty result is what the user saved, and the catalog
     // follows it.
     if (effectiveConfigs.length === 0 && enabled.length > 0) {
+      if (storedServers.length !== existingServers.length) {
+        deps.serverRepository.saveAll(existingServers);
+        moveSelectionOffDroppedRow(
+          selectedIdBeforeRefresh,
+          storedServers,
+          existingServers,
+        );
+        notifyStateChanged();
+      }
       refreshTimer.end({ configCount: 0, enabledCount: enabled.length });
       return {
         configCount: 0,
         partialErrors,
+        subscriptionErrors,
         reason:
           partialErrors.length > 0
             ? partialErrors.join('; ')
@@ -296,6 +323,7 @@ export function createSubscriptionRefreshManager(
     return {
       configCount: effectiveConfigs.length,
       partialErrors,
+      subscriptionErrors,
     };
   };
 
