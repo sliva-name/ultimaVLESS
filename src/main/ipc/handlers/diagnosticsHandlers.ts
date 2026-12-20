@@ -1,5 +1,6 @@
 import { IpcMainInvokeEvent, ipcMain } from 'electron';
 import { IPC_INVOKE_CHANNELS } from '@/shared/ipc';
+import { createDeviceTestProfile } from '@/main/services/diagnostics/deviceTestProfile';
 import { logger } from '@/main/services/LoggerService';
 import { IpcDependencies } from '@/main/ipc/dependencies';
 import { assertBoolean } from '@/main/ipc/validators';
@@ -16,6 +17,14 @@ export function registerDiagnosticsHandlers({
   assertTrustedSender,
   notifySnapshot,
 }: RegisterDiagnosticsHandlersParams): void {
+  ipcMain.handle(
+    IPC_INVOKE_CHANNELS.createDeviceTestProfile,
+    (event: IpcMainInvokeEvent) => {
+      assertTrustedSender(event);
+      return createDeviceTestProfile();
+    },
+  );
+
   ipcMain.handle(
     IPC_INVOKE_CHANNELS.getLogs,
     async (event: IpcMainInvokeEvent) => {

@@ -617,6 +617,25 @@
         "resetDefaults": "Varsayılanlara sıfırla"
       },
       "diagnostics": {
+        "deviceProfile": {
+          "title": "Cihaz test profili",
+          "hint": "Ayrı bir sentetik HWID oluşturulur. Bu JSON yalnızca çevrimdışı tanılama ve test içindir. İçe aktarma gerçek HWID’yi değiştirmez ve abonelik indirmelerini etkilemez.",
+          "saved": "Profil yerel olarak kaydedildi.",
+          "invalid": "Geçersiz cihaz test profili JSON’u.",
+          "failed": "İşlem tamamlanamadı.",
+          "os": "İşletim sistemi",
+          "osVersion": "İşletim sistemi sürümü",
+          "model": "Cihaz modeli",
+          "generate": "Test profili oluştur",
+          "export": "JSON dışa aktar",
+          "copy": "JSON kopyala",
+          "clear": "Temizle",
+          "json": "İçe aktarılacak JSON",
+          "import": "JSON içe aktar",
+          "openFile": "JSON dosyası aç",
+          "exported": "Dışa aktarma hazırlandı.",
+          "copied": "JSON kopyalandı."
+        },
         "monitoring": "Bağlantı izleme",
         "autoSwitching": "Otomatik sunucu geçişi",
         "autoSwitchingDesc": "Mevcut sunucu engellenmiş gibi göründüğünde başka bir sunucuya geç.",

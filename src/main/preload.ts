@@ -1,3 +1,4 @@
+import type { DeviceTestProfile } from '@/shared/deviceTestProfile';
 import { contextBridge, ipcRenderer } from 'electron';
 import { ConnectionMode, VlessConfig } from '@/shared/types';
 import type { AppOption } from '@/shared/appRouting';
@@ -144,6 +145,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
       IPC_INVOKE_CHANNELS.closeConflictingApp,
       appId,
     ) as Promise<CloseConflictingAppResult>,
+  createDeviceTestProfile: () =>
+    ipcRenderer.invoke(
+      IPC_INVOKE_CHANNELS.createDeviceTestProfile,
+    ) as Promise<DeviceTestProfile>,
   getLogs: () =>
     ipcRenderer.invoke(IPC_INVOKE_CHANNELS.getLogs) as Promise<string>,
   openLogFolder: () =>

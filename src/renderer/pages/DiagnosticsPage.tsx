@@ -23,6 +23,7 @@ import { useDiagnosticsActions } from '@/renderer/hooks/useDiagnosticsActions';
 import { useConflictingApps } from '@/renderer/hooks/useConflictingApps';
 import { useFormat } from '@/renderer/hooks/useFormat';
 import { useNow } from '@/renderer/hooks/useNow';
+import { DeviceTestProfileEditor } from '@/renderer/components/DeviceTestProfileEditor';
 import { ConflictingAppsPanel } from '@/renderer/components/ConflictingAppsPanel';
 import {
   Button,
@@ -267,6 +268,10 @@ export const DiagnosticsPage: React.FC = () => {
           />
         </Panel>
       )}
+
+      <Panel title={t('settings.diagnostics.deviceProfile.title')}>
+        <DeviceTestProfileEditor />
+      </Panel>
 
       <Panel
         title={t('settings.diagnostics.troubleshooting')}

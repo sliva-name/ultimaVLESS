@@ -263,6 +263,20 @@ describe('Android backend', () => {
       const stored = JSON.parse(core.state ?? '{}');
       expect(stored.subscriptionIdentitySeed).toBeTruthy();
       expect(stored.subscriptionIdentitySeed).not.toBe(id);
+      const requestCount = requests.length;
+      const profile = await window.electronAPI.createDeviceTestProfile();
+      expect(profile).toMatchObject({
+        kind: 'ultima-device-test-profile',
+        schemaVersion: 1,
+        os: 'Android',
+        hwid: expect.stringMatching(/^test-/),
+      });
+      expect(profile.hwid).not.toBe(id);
+      expect(requests.length).toBe(requestCount);
+      expect(JSON.parse(core.state ?? '{}').subscriptionIdentitySeed).toBe(
+        stored.subscriptionIdentitySeed,
+      );
+
       expect(
         (await window.electronAPI.getAppSnapshot()).subscriptions.find(
           (sub) => sub.id === added.subscriptionId,
