@@ -19,6 +19,7 @@ export function buildSessionSnapshot(
   const connectionState = deps.connectionManager.getConnectionState();
   return {
     phase: deps.connectionManager.getPhase(),
+    killSwitch: deps.connectionManager.getKillSwitchStatus?.(),
     activeServerId: activeServerIdFromState(connectionState),
     lastError: lastErrorFromState(connectionState),
     blockedServerIds: deps.connectionManager.getBlockedServerIds(),

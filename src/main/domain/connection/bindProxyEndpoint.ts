@@ -69,10 +69,20 @@ function keepRawServerName(stream: MutableNode, domain: string): void {
 export function bindProxyEndpointToIp(
   server: VlessConfig,
   ip: string,
+  strict = false,
 ): VlessConfig {
-  if (!ip || server.address === ip) return server;
-
+  if (!ip) return server;
+  const wireguard = server.protocol === 'wireguard';
+  if (!strict && !wireguard && server.address === ip) return server;
   const next: VlessConfig = { ...server, address: ip };
+  const endpoint = (net.isIPv6(ip) ? '[' + ip + ']' : ip) + ':' + server.port;
+  if (wireguard && server.wgPeers) {
+    if (strict && server.wgPeers.length !== 1)
+      throw new Error('Kill Switch requires exactly one WireGuard peer');
+    next.wgPeers = server.wgPeers.map((peer, i) =>
+      i === 0 ? { ...peer, endpoint } : peer,
+    );
+  }
   // `sni` also feeds the WS/HTTPUpgrade/XHTTP host when `host` is empty.
   if (isDomain(server.address) && !server.sni) {
     next.sni = server.address;
@@ -84,6 +94,15 @@ export function bindProxyEndpointToIp(
     for (const outbound of raw.outbounds) {
       if (!outbound || (outbound.tag && outbound.tag !== 'proxy')) continue;
       const settings = outbound.settings as MutableNode | undefined;
+      if (outbound.protocol === 'wireguard') {
+        // settings.address is the local interface's address list.
+        const peers = settings?.peers;
+        const first = Array.isArray(peers) && asNode(peers[0]);
+        if (strict && (!first || peers.length !== 1))
+          throw new Error('Kill Switch requires exactly one WireGuard peer');
+        if (first) first.endpoint = endpoint;
+        continue;
+      }
       if (!settings) continue;
       let domain: string | undefined;
       if (typeof settings.address === 'string') {

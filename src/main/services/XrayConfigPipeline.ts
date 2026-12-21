@@ -179,6 +179,8 @@ export interface XrayConfigPipelineOptions {
   tunIpv6?: boolean;
   /** Linux: TUN routes as two `/1` halves (see `createTunInbound`). */
   tunSplitDefaultRoute?: boolean;
+  autoSystemDnsToGateway?: boolean;
+  guardedSplit?: boolean;
   performanceSettings?: PerformanceSettings;
   ports?: RuntimePorts;
 }
@@ -191,6 +193,10 @@ export class XrayConfigPipeline {
     options: XrayConfigPipelineOptions = {},
   ): XrayConfig {
     if (config.rawConfig) {
+      if (options.guardedSplit)
+        throw new Error(
+          'Kill Switch exceptions require a structured server profile.',
+        );
       return this.applyRawConfig(
         config.rawConfig,
         logPath,
@@ -1105,7 +1111,7 @@ export class XrayConfigPipeline {
       ],
       routing: {
         domainStrategy: perf.domainStrategy,
-        rules: buildDefaultRoutingRules(perf),
+        rules: buildDefaultRoutingRules(perf, options.guardedSplit),
       },
     };
 

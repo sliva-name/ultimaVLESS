@@ -8,6 +8,18 @@ import { app } from 'electron';
  */
 export type QuitReason = 'user' | 'elevated-relaunch' | 'update';
 
+export function disconnectOptionsForQuit(
+  reason: QuitReason,
+  platform: NodeJS.Platform = process.platform,
+) {
+  return {
+    preservePendingTunReconnect: reason === 'elevated-relaunch',
+    // On Windows a deliberate quit also releases a parked or reconnecting
+    // tunnel. An update or UAC hand-off must keep the block in place.
+    preserveKillSwitch: platform !== 'win32' || reason !== 'user',
+  };
+}
+
 interface AppLifecycleEvents {
   'quit-requested': [reason: QuitReason];
 }

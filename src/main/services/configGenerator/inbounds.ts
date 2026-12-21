@@ -29,6 +29,7 @@ interface TunInboundOptions {
    * keeps finding the physical interface by its own `/0` route.
    */
   splitDefaultRoute?: boolean;
+  autoSystemDnsToGateway?: boolean;
 }
 
 /**
@@ -99,6 +100,9 @@ export function createTunInbound(options: TunInboundOptions): XrayInbound {
         ...(ipv6 ? [`${TUN_IPV6_ADDRESS}/${TUN_IPV6_PREFIX}`] : []),
       ],
       dns: dnsServers,
+      ...(options.autoSystemDnsToGateway
+        ? { autoSystemDnsToGateway: true }
+        : {}),
       // Xray's own connections (proxy, freedom/direct, DNS) stay on the
       // physical adapter instead of looping into the TUN. An explicit adapter
       // (Windows) overrides Xray's own pick.

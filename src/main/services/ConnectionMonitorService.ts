@@ -14,6 +14,7 @@ import {
 import { XrayLogCursor } from './connectionMonitor/xrayLogCursor';
 import { CONNECTION_MONITOR_TIMING } from './connectionMonitor/timing';
 import { HealthCheckGate } from '@/main/runtime/healthCheckGate';
+import { desktopKillSwitch } from './killSwitch';
 
 export interface ConnectionStatus {
   probeArmed: boolean;
@@ -48,10 +49,14 @@ export interface HealthFailureEvent {
   server: VlessConfig;
   reason: string;
   blocking: boolean;
+  /** A failed HTTP round needs confirmation before blaming the server. */
+  tunnelProbe?: boolean;
+  runtimeStopped?: boolean;
 }
 
 /** Outcome of the last probe of the current server before an auto-switch. */
-export type PreSwitchRecheck = 'still-failing' | 'recovered' | 'host-offline';
+export type PreSwitchRecheck =
+  'still-failing' | 'recovered' | 'host-offline' | 'inconclusive';
 
 /**
  * Health monitor: probe → events. It does not switch servers or tear down
@@ -66,6 +71,7 @@ export class ConnectionMonitorService extends EventEmitter {
   private xrayLogCursor: XrayLogCursor;
   private sessionAbort: AbortController | null = null;
   private readonly healthCheckGate = new HealthCheckGate();
+  private rechecking?: AbortSignal;
   private tunnelProbeFailStreak: number = 0;
   private localProxyFailStreak: number = 0;
   private static readonly TUNNEL_PROBE_STREAK_BEFORE_NOTIFY =
@@ -264,10 +270,28 @@ export class ConnectionMonitorService extends EventEmitter {
       return 'still-failing';
     }
 
-    const probeResult = await this.runProbe(
-      signal,
-      CONNECTION_MONITOR_TIMING.preSwitchRecheckAttempts,
-    );
+    this.rechecking = signal;
+    let probeResult: ConnectionHealthProbeResult;
+    try {
+      probeResult = await this.runProbe(
+        signal,
+        CONNECTION_MONITOR_TIMING.preSwitchRecheckAttempts,
+        'recheck',
+      );
+    } catch {
+      if (!isStale()) {
+        this.tunnelProbeFailStreak = 0;
+        this.localProxyFailStreak = 0;
+        this.status.lastHealthState = 'degraded';
+        logger.warn(
+          'ConnectionMonitorService',
+          'Recheck inconclusive, retaining current session',
+        );
+      }
+      return 'inconclusive';
+    } finally {
+      if (this.rechecking === signal) this.rechecking = undefined;
+    }
     if (isStale()) {
       return 'still-failing';
     }
@@ -275,6 +299,7 @@ export class ConnectionMonitorService extends EventEmitter {
     this.status.localProxyReachable = probeResult.localProxyReachable;
 
     if (probeResult.type === 'healthy') {
+      this.localProxyFailStreak = 0;
       this.tunnelProbeFailStreak = 0;
       this.status.lastHealthState = 'healthy';
       this.status.lastHealthFailureReason = null;
@@ -350,6 +375,8 @@ export class ConnectionMonitorService extends EventEmitter {
   }
 
   private async checkConnectionHealth(signal: AbortSignal): Promise<void> {
+    // A six-second recheck can overlap the next periodic tick.
+    if (this.rechecking === signal) return;
     if (!this.status.probeArmed || !this.status.currentServer) {
       return;
     }
@@ -433,7 +460,14 @@ export class ConnectionMonitorService extends EventEmitter {
           this.tunnelProbeFailStreak ===
           ConnectionMonitorService.TUNNEL_PROBE_STREAK_BEFORE_NOTIFY
         ) {
-          this.recordError(failureReason, this.status.currentServer);
+          // Keep the tunnel up and the tray out of the failed state during
+          // confirmation, even when there is no alternate server.
+          this.emit('health-failure', {
+            server: this.status.currentServer,
+            reason: failureReason,
+            blocking: true,
+            tunnelProbe: true,
+          } satisfies HealthFailureEvent);
         }
         return;
       }
@@ -481,21 +515,58 @@ export class ConnectionMonitorService extends EventEmitter {
     }
   }
 
-  private runProbe(
+  private async runProbe(
     signal: AbortSignal,
     tunnelAttempts: number,
+    stage: 'periodic' | 'recheck' = 'periodic',
   ): Promise<ConnectionHealthProbeResult> {
-    return runConnectionHealthProbe({
+    const started = Date.now();
+    const mode = configService.getConnectionMode();
+    const guard = desktopKillSwitch?.status;
+    const result = await runConnectionHealthProbe({
       getXrayHealthStatus: () => xrayService.getHealthStatus(),
-      connectionMode: configService.getConnectionMode(),
+      connectionMode: mode,
+      directBlocked: !!guard,
       ports: xrayService.getActivePorts(),
       tunnelProbe: {
+        stage,
         timeoutMs: CONNECTION_MONITOR_TIMING.healthTunnelProbeTimeoutMs,
         attempts: tunnelAttempts,
         gapMs: CONNECTION_MONITOR_TIMING.healthTunnelProbeGapMs,
       },
       signal,
     });
+    if (!signal.aborted) {
+      const details = {
+        stage,
+        mode,
+        killSwitch: guard ?? 'off',
+        outcome: result.type,
+        localProxyReachable: result.localProxyReachable,
+        durationMs: Date.now() - started,
+        uplinkCheck:
+          result.type === 'host-offline' || result.type === 'tunnel-failed'
+            ? guard
+              ? 'local-route-or-interface'
+              : 'host-connectivity'
+            : undefined,
+      };
+      if (result.type !== 'healthy')
+        logger.warn('ConnectionMonitorService', 'Health probe result', details);
+      else if (stage === 'recheck' || this.tunnelProbeFailStreak > 0)
+        logger.info(
+          'ConnectionMonitorService',
+          'Health probe recovered',
+          details,
+        );
+      else
+        logger.debug(
+          'ConnectionMonitorService',
+          'Health probe result',
+          details,
+        );
+    }
+    return result;
   }
 
   private async readNewLogLines(count: number): Promise<string[]> {

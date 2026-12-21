@@ -32,6 +32,18 @@
       }
     },
     "mobile": {
+      "killSwitch": {
+        "alwaysOn": "VPN siempre activa",
+        "lockdown": "Bloquear conexiones sin VPN",
+        "on": "Sí",
+        "off": "No",
+        "unknown": "Sin datos",
+        "open": "Abrir ajustes de VPN",
+        "guide": "Conéctate en modo VPN. Elige UltimaVLESS en los ajustes de VPN de Android y activa ambas opciones. La VPN siempre activa por sí sola permite conexiones directas.",
+        "requirements": "El estado se muestra con una VPN activa en Android 10 o superior. En otros casos, consulta los ajustes del sistema.",
+        "exclusions": "Las aplicaciones fuera de la VPN pueden quedar sin conexión. Las rutas directas de Xray siguen vigentes.",
+        "error": "No se pudieron abrir los ajustes de VPN. Ábrelos desde los ajustes de Android."
+      },
       "tabs": {
         "home": "Inicio",
         "servers": "Servidores",

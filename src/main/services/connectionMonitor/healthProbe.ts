@@ -7,7 +7,8 @@ import {
   probeDirectInternetConnectivity,
   probeInternetFromLocalAddresses,
 } from '../networkProbe';
-import { TUN_ADDRESS, TUN_INTERFACE_NAME } from '../tunRoute/constants';
+import { TUN_ADDRESS, TUN_INTERFACE_NAME, TUN_IPV6_ADDRESS } from '../tunRoute/constants';
+import { tunRouteService } from '../TunRouteService';
 
 export type ConnectionHealthProbeResult =
   | {
@@ -38,12 +39,14 @@ export type ConnectionHealthProbeResult =
     };
 
 interface TunnelProbeOptions {
+  stage?: 'periodic' | 'recheck';
   timeoutMs: number;
   attempts: number;
   gapMs: number;
 }
 
 interface RunConnectionHealthProbeOptions {
+  directBlocked?: boolean;
   getXrayHealthStatus: () => XrayHealthStatus;
   connectionMode: ConnectionMode;
   tunnelProbe?: TunnelProbeOptions;
@@ -85,31 +88,64 @@ function getXrayFailureReason(xrayState: XrayHealthStatus): string {
 }
 
 /**
- * In TUN mode a plain direct probe is useless: it would be routed through the
- * tunnel itself. An adapter can keep its address while its uplink is gone
- * (Wi-Fi, ISP), so on Windows the probe is bound to the adapters' own
- * addresses and leaves past TUN. Elsewhere a bound socket is still routed by
- * destination only, so the adapter having an address is all we can tell.
+ * A plain probe in TUN mode would use the tunnel itself. On Windows we
+ * normally bind probes to the adapters' own addresses. Under Kill Switch
+ * only local route information is available. Other platforms use addresses
+ * alone because binding a socket there does not bypass the tunnel.
  */
 export async function isHostInternetUnavailable(
   connectionMode: ConnectionMode,
   platform: NodeJS.Platform = process.platform,
+  directBlocked = false,
 ): Promise<boolean> {
   if (connectionMode !== 'tun') {
+    // A settings change must not turn a protected recheck into a direct probe.
+    if (directBlocked) return true;
     return !(await probeDirectInternetConnectivity());
   }
+  if (platform === 'linux' && directBlocked) {
+    return !(await tunRouteService.hasLinuxUplink());
+  }
+  if (platform === 'darwin') {
+    // utun and local sharing interfaces can outlive the last physical link.
+    return !Object.entries(os.networkInterfaces()).some(
+      ([name, addresses]) =>
+        /^(en|ppp|pdp_ip)\d+$/.test(name) &&
+        addresses?.some(
+          (a) =>
+            !a.internal &&
+            (a.family === 'IPv4'
+              ? !a.address.startsWith('169.254.') && a.address !== TUN_ADDRESS
+              : !/^fe[89ab]/i.test(a.address)),
+        ),
+    );
+  }
   const addresses = listHostIpv4Addresses();
-  if (addresses.length === 0) {
-    return true;
+  if (platform === 'win32' && directBlocked) {
+    // A direct probe would hit our own block. Require a route on a current
+    // non-TUN address instead, including on hosts with only IPv6.
+    if (addresses.length) {
+      const uplink = await tunRouteService.getUplinkAddress();
+      if (uplink && addresses.includes(uplink)) return false;
+    }
+    const ipv6Addresses = Object.entries(os.networkInterfaces()).flatMap(
+      ([name, entries]) => name.startsWith(TUN_INTERFACE_NAME) ? [] :
+        (entries ?? []).filter((a) => a.family === 'IPv6' && !a.internal &&
+          !/^fe[89ab]/i.test(a.address) && a.address !== TUN_IPV6_ADDRESS)
+          .map((a) => a.address.toLowerCase()),
+    );
+    if (!ipv6Addresses.length) return true;
+    const uplink = await tunRouteService.getUplinkAddress('IPv6');
+    return !uplink || !ipv6Addresses.includes(uplink.toLowerCase());
   }
-  if (platform !== 'win32') {
-    return false;
-  }
+  if (addresses.length === 0) return true;
+  if (platform !== 'win32') return false;
   return !(await probeInternetFromLocalAddresses(addresses));
 }
 
 export async function runConnectionHealthProbe({
   getXrayHealthStatus,
+  directBlocked,
   connectionMode,
   tunnelProbe,
   ports,
@@ -144,10 +180,16 @@ export async function runConnectionHealthProbe({
     timeoutMs: tunnelProbe?.timeoutMs ?? 10_000,
     attempts: tunnelProbe?.attempts ?? 3,
     gapMs: tunnelProbe?.gapMs ?? 350,
+    stage: tunnelProbe?.stage,
     signal,
   });
+  signal?.throwIfAborted();
   if (!tunnelOk) {
-    const hostOffline = await isHostInternetUnavailable(connectionMode);
+    const hostOffline = await isHostInternetUnavailable(
+      connectionMode,
+      process.platform,
+      directBlocked,
+    );
     if (hostOffline) {
       return {
         type: 'host-offline',

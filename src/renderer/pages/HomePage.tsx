@@ -57,6 +57,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         blockedServerIds={session.blockedServerIds}
         // Failed sessions stay selectable so a bad profile does not freeze the list.
         selectionLocked={isConnectionBusy || isConnected}
+        pingBlocked={!!session.killSwitch}
         isRefreshingPings={isRefreshingPings}
         onSelectServer={selectServer}
         onPingAll={pingAllServers}

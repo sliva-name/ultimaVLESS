@@ -17,6 +17,7 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.PersistableBundle
+import android.provider.Settings
 import android.util.Base64
 import androidx.activity.result.ActivityResult
 import androidx.core.content.FileProvider
@@ -66,6 +67,11 @@ class UltimaCorePlugin : Plugin() {
         CoreRuntime.eventListener = coreListener
         io.execute { AppFiles.startAppLogSession(context) }
         watchNetwork()
+    }
+
+    override fun handleOnResume() {
+        super.handleOnResume()
+        bridge.triggerDocumentJSEvent("ultimaVpnResume")
     }
 
     override fun handleOnDestroy() {
@@ -121,6 +127,32 @@ class UltimaCorePlugin : Plugin() {
     }
 
     // ---- VPN session --------------------------------------------------------
+
+    @PluginMethod
+    fun getVpnProtection(call: PluginCall) = background(call) {
+        call.resolve(JSObject.fromJSONObject(CoreRuntime.vpnProtection()))
+    }
+
+    @PluginMethod
+    fun openVpnSettings(call: PluginCall) {
+        // Policy belongs to Android. Only the user or device owner may change it.
+        val actions = listOf(Settings.ACTION_VPN_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_SETTINGS)
+        for (action in actions) {
+            val opened = runCatching {
+                val host = activity
+                if (host != null && !host.isFinishing && !host.isDestroyed) {
+                    host.startActivity(Intent(action))
+                } else {
+                    context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            if (opened.isSuccess) {
+                call.resolve()
+                return
+            }
+        }
+        call.reject("Android VPN settings unavailable")
+    }
 
     @PluginMethod
     fun prepareVpn(call: PluginCall) {

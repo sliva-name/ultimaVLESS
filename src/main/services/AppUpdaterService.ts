@@ -1,4 +1,6 @@
 import { app } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
 import { EventEmitter } from 'events';
 import type { UpdateStatus } from '@/shared/ipc';
 import { logger } from './LoggerService';
@@ -165,6 +167,24 @@ export class AppUpdaterService extends EventEmitter {
       logger.info(
         'AppUpdaterService',
         'Auto-updates disabled: app is not packaged',
+      );
+      this.setStatus({ stage: 'disabled' });
+      return;
+    }
+    // The public Mac channel only ships proxy builds. Detect the embedded
+    // extension even when its native bridge fails to load.
+    if (
+      process.platform === 'darwin' &&
+      fs.existsSync(
+        path.join(
+          process.resourcesPath,
+          '../Library/SystemExtensions/com.ultima.vless.PacketTunnel.systemextension',
+        ),
+      )
+    ) {
+      logger.info(
+        'AppUpdaterService',
+        'Manual updates only for the macOS VPN distribution',
       );
       this.setStatus({ stage: 'disabled' });
       return;

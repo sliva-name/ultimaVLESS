@@ -71,6 +71,8 @@ export class FakeCore {
     writeState: async ({ json }: { json: string }) => {
       this.state = json;
     },
+    getVpnProtection: async () => ({}),
+    openVpnSettings: async () => undefined,
     prepareVpn: async () => ({ granted: true }),
     requestNotificationPermission: async () => ({ granted: true }),
     startCore: async (options: CoreStartOptions) => {

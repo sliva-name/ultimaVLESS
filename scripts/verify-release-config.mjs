@@ -33,6 +33,7 @@ if (platform === 'win') {
     throw new Error('Windows build is missing requestedExecutionLevel.');
   }
   requireResource('wintun.dll');
+  requireResource('ultima-wfp.exe');
 }
 
 if (platform === 'linux') {

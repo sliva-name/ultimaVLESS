@@ -12,6 +12,37 @@ permissions:
   contents: read
 
 jobs:
+  macos-vpn:
+    name: macOS Network Extension and packet flow
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: native/macos/core/go.mod
+          cache-dependency-path: native/macos/core/go.sum
+      - run: bash scripts/build-macos-vpn.sh arm64 x64
+      - run: npm install --no-audit --no-fund
+      - run: npm run build:renderer
+      - name: Check both unsigned bundles without activating the extension
+        run: |
+          node scripts/package-macos-vpn.mjs --smoke arm64
+          node scripts/package-macos-vpn.mjs --smoke x64
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  windows-kill-switch:
+    name: Windows Kill Switch offline tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: node scripts/build-kill-switch.mjs
+      - name: Validate WFP rules in an aborted transaction
+        run: .\resources\bin\ultima-wfp.exe validate-policy
+
   verify:
     name: Typecheck, lint & test
     runs-on: ubuntu-latest

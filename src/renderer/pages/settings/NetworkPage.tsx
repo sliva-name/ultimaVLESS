@@ -33,7 +33,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   onModeChange,
 }) => {
   const { t, i18n } = useTranslation();
-  const { isConnectionBusy } = useAppSnapshotContext();
+  const { isConnectionBusy, snapshot } = useAppSnapshotContext();
   const locked = useSettingsLock();
   const {
     connectionMode,
@@ -111,7 +111,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           value={connectionMode}
           onChange={onModeChange}
           // A connected session reconnects in the picked mode; only in-flight work locks.
-          disabled={isConnectionBusy}
+          disabled={isConnectionBusy || !!snapshot.session.killSwitch}
           isDisabled={(mode) => mode === 'tun' && tunUnavailable}
           options={[
             {
@@ -127,6 +127,50 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           ]}
         />
       </Panel>
+
+      {(windowsTun ||
+        (tunCapability?.supported &&
+          (tunCapability.platform === 'linux' ||
+            tunCapability.platform === 'darwin'))) && (
+        <Panel locked={locked} foot={<Foot>{t('pages.nextConnection')}</Foot>}>
+          <RowGroup>
+            <Row
+              label={t('settings.network.tunKillSwitch')}
+              hint={t(
+                windowsTun
+                  ? 'settings.network.tunKillSwitchHint'
+                  : tunCapability?.platform === 'darwin'
+                    ? 'settings.network.macKillSwitchHint'
+                    : 'settings.network.linuxKillSwitchHint',
+              )}
+              trailing={
+                <Toggle
+                  checked={perfSettings.tunKillSwitch}
+                  disabled={!!snapshot.session.killSwitch}
+                  onChange={(v) => updatePerfField('tunKillSwitch', v)}
+                  ariaLabel={t('settings.network.tunKillSwitch')}
+                />
+              }
+            />
+            {windowsTun && perfSettings.tunKillSwitch && (
+              <Row
+                label={t('settings.network.guardExceptions')}
+                hint={t('settings.network.guardExceptionsHint')}
+                trailing={
+                  <Toggle
+                    checked={perfSettings.windowsKillSwitchExceptions}
+                    disabled={!!snapshot.session.killSwitch}
+                    onChange={(v) =>
+                      updatePerfField('windowsKillSwitchExceptions', v)
+                    }
+                    ariaLabel={t('settings.network.guardExceptions')}
+                  />
+                }
+              />
+            )}
+          </RowGroup>
+        </Panel>
+      )}
 
       {windowsTun && (
         <Panel
@@ -178,7 +222,10 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
               hint={t('settings.network.tunBlockDnsLeaksHint')}
               trailing={
                 <Toggle
-                  checked={perfSettings.tunBlockDnsLeaks}
+                  checked={
+                    perfSettings.tunKillSwitch || perfSettings.tunBlockDnsLeaks
+                  }
+                  disabled={perfSettings.tunKillSwitch}
                   onChange={(v) => updatePerfField('tunBlockDnsLeaks', v)}
                   ariaLabel={t('settings.network.tunBlockDnsLeaks')}
                 />

@@ -16,7 +16,11 @@ import {
   startInstanceActivationService,
   stopInstanceActivationService,
 } from './runtime/instanceActivation';
-import { appLifecycle, type QuitReason } from './runtime/appLifecycle';
+import {
+  appLifecycle,
+  disconnectOptionsForQuit,
+  type QuitReason,
+} from './runtime/appLifecycle';
 import { isElevatedRelaunch } from './runtime/launchArgs';
 import { startupRecovery } from './runtime/startupRecovery';
 import type { AppRecoveryTrigger } from '@/shared/ipc';
@@ -53,6 +57,9 @@ let mainWindow: BrowserWindow | null = null;
 let windowCreation: Promise<BrowserWindow> | null = null;
 let isQuitting = false;
 let isShuttingDown = false;
+let windowsSessionEnd: ReturnType<
+  typeof import('./runtime/windowsSessionEnd').registerWindowsSessionEnd
+> | undefined;
 /** Set when electron-updater is driving the quit; before-quit must not intercept it. */
 let isQuittingForUpdate = false;
 /** Full initial load (subscription refresh, timers) must run once per app session. */
@@ -110,12 +117,7 @@ function formatUnknownError(error: unknown): string {
 async function stopNetworkStack(reason: QuitReason): Promise<void> {
   const { connectionManager } =
     await import('./domain/connection/ConnectionManager');
-  // Keep the pending TUN reconnect only when this process is handing over
-  // to an elevated replacement after UAC. A normal quit or update must
-  // not leave a stale flag that the next launch would auto-resume.
-  await connectionManager.disconnect({
-    preservePendingTunReconnect: reason === 'elevated-relaunch',
-  });
+  await connectionManager.disconnect(disconnectOptionsForQuit(reason));
 }
 
 /**
@@ -126,6 +128,17 @@ async function stopNetworkStack(reason: QuitReason): Promise<void> {
  */
 async function recoverOrphanedNetworkState(): Promise<void> {
   const recoveryTimer = new PerfTimer('Startup', 'recoverOrphanedNetworkState');
+  try {
+    const { connectionManager } =
+      await import('./domain/connection/ConnectionManager');
+    await connectionManager.recoverKillSwitch();
+    if (process.platform === 'darwin') {
+      const { macVpn } = await import('./services/macVpn');
+      await macVpn?.recoverOrdinary();
+    }
+  } catch (error) {
+    logger.error('Main', 'Failed to inspect Kill Switch state', error);
+  }
   try {
     const { stopOrphanedXrayCores } =
       await import('./services/xray/orphanedCores');
@@ -623,6 +636,11 @@ async function buildWindow(): Promise<BrowserWindow> {
 
   const { registerIpcHandlers, loadInitialState } =
     await import('./ipc/IpcHandler');
+  if (process.platform === 'win32') {
+    const { registerWindowsSessionEnd } =
+      await import('./runtime/windowsSessionEnd');
+    windowsSessionEnd = registerWindowsSessionEnd(windowInstance);
+  }
   registerIpcHandlers(windowInstance);
 
   wc.on('did-finish-load', async () => {
@@ -889,6 +907,7 @@ async function performShutdown(reason: QuitReason): Promise<void> {
     await stopNetworkStack(reason);
   } catch (error) {
     logger.error('Main', 'Failed to stop network stack on quit', error);
+    if (reason === 'user') windowsSessionEnd?.stopTunSync();
   }
   clearUnresponsiveRecoveryTimer();
   if (deferredStartupWorkTimer) {
@@ -921,12 +940,21 @@ function beginShutdown(reason: QuitReason): void {
   isShuttingDown = true;
   logStartupStep('Shutdown started', { reason });
 
-  const forceExitTimeout = setTimeout(() => {
+  let forceExitTimeout = setTimeout(forceExit, SHUTDOWN_TIMEOUT_MS);
+  function forceExit(): void {
+    if (reason === 'user' && windowsSessionEnd?.isUnlockApprovalPending()) {
+      // The native launcher already bounds the approval wait. Do not abort
+      // it with the shorter general shutdown watchdog.
+      forceExitTimeout = setTimeout(forceExit, 1000);
+      return;
+    }
     logger.warn('Main', 'Forced exit after shutdown timeout', {
       timeoutMs: SHUTDOWN_TIMEOUT_MS,
     });
+    // A stalled lookup or Wintun attach can outlive the disconnect queue.
+    if (reason === 'user') windowsSessionEnd?.stopTunSync();
     app.exit(0);
-  }, SHUTDOWN_TIMEOUT_MS);
+  }
 
   void (async () => {
     try {
@@ -982,7 +1010,7 @@ app.on('before-quit', (event) => {
   }
 
   event.preventDefault();
-  // OS session end or a direct app.quit() arrives without a recorded reason.
+  // A direct app.quit() can arrive without a recorded reason.
   appLifecycle.noteExternalQuit('user');
   beginShutdown(appLifecycle.quitReason ?? 'user');
 });

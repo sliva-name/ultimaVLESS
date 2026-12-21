@@ -100,6 +100,7 @@ export function getPingRefreshRunner(): PingRefreshRunner {
       isPingUnsafePhase(
         connectionManager.getPhase(),
         connectionManager.isBusy(),
+        !!connectionManager.getKillSwitchStatus?.(),
       ),
   });
   return pingRefreshSingleton;

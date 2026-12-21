@@ -32,6 +32,18 @@
       }
     },
     "mobile": {
+      "killSwitch": {
+        "alwaysOn": "Always-on VPN",
+        "lockdown": "Block connections without VPN",
+        "on": "On",
+        "off": "Off",
+        "unknown": "Unknown",
+        "open": "Open VPN settings",
+        "guide": "Connect in VPN mode. Select UltimaVLESS in Android VPN settings and enable both options. Always-on VPN alone allows direct connections.",
+        "requirements": "Status is available during an active VPN session on Android 10 or later. Otherwise check system settings.",
+        "exclusions": "Apps outside the VPN may lose connectivity. Direct routes inside Xray still apply.",
+        "error": "Could not open VPN settings. Open them from Android settings."
+      },
       "tabs": {
         "home": "Home",
         "servers": "Servers",
