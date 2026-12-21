@@ -112,6 +112,167 @@ function createSession(overrides: Partial<any> = {}) {
 }
 
 describe('session lifecycle', () => {
+  it('keeps the refreshed server ID when an in-flight connection finishes', async () => {
+    const previous = makeServer({ uuid: 'old-id', name: 'Frankfurt' });
+    const next = { ...previous, uuid: 'new-id' };
+    let current = previous;
+    const { session, start, deps } = createSession({
+      serverRepository: {
+        list: () => [current],
+        get: (id: string) => (id === current.uuid ? current : undefined),
+        saveAll: vi.fn(),
+      },
+    });
+    start.mockImplementationOnce(async () => {
+      current = next;
+      expect(session.reconcileActiveServer([next], [previous])).toBe(next.uuid);
+    });
+    await session.connect(previous.uuid);
+    expect
+      .soft(activeServerIdFromState(session.getConnectionState()))
+      .toBe(next.uuid);
+    expect
+      .soft(deps.configService.setSelectedServerId)
+      .toHaveBeenLastCalledWith(next.uuid);
+    expect(
+      deps.connectionMonitorService.startMonitoring,
+    ).toHaveBeenLastCalledWith(next);
+  });
+
+  it.each(['scheduled', 'running'])(
+    'releases the block on Disconnect while a background recheck is %s',
+    async (phase) => {
+      const guard = { status: 'active', unlock: vi.fn() };
+      const { session, server, deps, switchRuntime } = createSession({
+        guard,
+        configService: {
+          getConnectionMode: () => 'tun',
+          getPerformanceSettings: () => ({ tunKillSwitch: true }),
+          setSelectedServerId: vi.fn(),
+          clearPendingTunReconnect: vi.fn(),
+        },
+      });
+      await session.connect(server.uuid);
+      vi.useFakeTimers();
+      try {
+        await session.handleHealthFailure({
+          server,
+          reason: 'tunnel timeout',
+          blocking: true,
+          tunnelProbe: true,
+        });
+        const probe = Promise.withResolvers<string>();
+        const recheck = deps.connectionMonitorService.recheckBeforeSwitch;
+        recheck.mockReturnValueOnce(probe.promise);
+        if (phase === 'running') await vi.advanceTimersByTimeAsync(2_000);
+        expect(recheck).toHaveBeenCalledTimes(phase === 'running' ? 1 : 0);
+        expect(session.getPhase()).toBe('connected');
+        await session.disconnect();
+        probe.resolve('still-failing');
+        await vi.runAllTimersAsync();
+        expect(session.getPhase()).toBe('idle');
+        expect(guard.unlock).toHaveBeenCalledOnce();
+        expect(switchRuntime).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('skips a fallback removed by a subscription refresh during a pending recheck', async () => {
+    const active = makeServer({ uuid: 'active', security: 'tls' });
+    const fallback = makeServer({
+      uuid: 'deleted',
+      address: 'old.example',
+      security: 'tls',
+    });
+    let current = [active, fallback];
+    const { session, switchRuntime } = createSession({
+      serverRepository: {
+        list: () => current,
+        get: (id: string) => current.find((s) => s.uuid === id),
+        saveAll: vi.fn(),
+      },
+    });
+    await session.connect(active.uuid);
+    vi.useFakeTimers();
+    try {
+      await session.handleHealthFailure({
+        server: active,
+        reason: 'tunnel timeout',
+        blocking: true,
+        tunnelProbe: true,
+      });
+      current = [active];
+      session.reconcileActiveServer(current, [active, fallback]);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(switchRuntime).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ server: active }),
+        expect.any(AbortSignal),
+      );
+      expect(session.getPhase()).toBe('connected');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('checks remaining candidates between attempts and commits a remapped winner', async () => {
+    const [active, first, removed, last] = [
+      'active',
+      'first',
+      'removed',
+      'last',
+    ].map((uuid) => makeServer({ uuid, security: 'tls' }));
+    let current = [active, first, removed, last];
+    const { session, switchRuntime, deps } = createSession({
+      serverRepository: {
+        list: () => current,
+        get: (id: string) => current.find((s) => s.uuid === id),
+        saveAll: vi.fn(),
+      },
+    });
+    const refreshed = { ...last, uuid: 'new-id' };
+    switchRuntime
+      .mockImplementationOnce(async () => {
+        const previous = current;
+        current = [active, first, last];
+        session.reconcileActiveServer(current, previous);
+        throw new Error('first failed');
+      })
+      .mockImplementationOnce(async () => {
+        const previous = current;
+        current = [active, first, refreshed];
+        session.reconcileActiveServer(current, previous);
+      });
+    await session.connect(active.uuid);
+    vi.useFakeTimers();
+    try {
+      await session.handleHealthFailure({
+        server: active,
+        reason: 'timeout',
+        blocking: true,
+      });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(switchRuntime).toHaveBeenCalledTimes(2);
+      expect(switchRuntime).toHaveBeenLastCalledWith(
+        expect.objectContaining({ server: last }),
+        expect.any(AbortSignal),
+      );
+      expect(session.getConnectionState()).toMatchObject({
+        type: 'connected',
+        serverId: refreshed.uuid,
+      });
+      expect(deps.configService.setSelectedServerId).toHaveBeenLastCalledWith(
+        refreshed.uuid,
+      );
+      expect(
+        deps.connectionMonitorService.startMonitoring,
+      ).toHaveBeenLastCalledWith(refreshed);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps WFP after losing the only server, on crash cleanup and during updates', async () => {
     const guard = { status: 'active', unlock: vi.fn() };
     const { session, server, stop, start } = createSession({

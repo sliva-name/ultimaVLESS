@@ -395,11 +395,8 @@ export class ConnectionManager extends EventEmitter {
           );
         } else {
           const serverId =
-            this.state.type === 'switching'
-              ? this.state.to
-              : inFlight.type === 'starting'
-                ? inFlight.serverId
-                : inFlight.to;
+            activeServerIdFromState(this.state) ??
+            (inFlight.type === 'starting' ? inFlight.serverId : inFlight.to);
           const mode =
             this.state.type === 'switching' || this.state.type === 'starting'
               ? this.state.mode
@@ -443,6 +440,16 @@ export class ConnectionManager extends EventEmitter {
       throw new Error('Selected server was not found in local configuration');
     }
     return server;
+  }
+
+  private commitServer(server: VlessConfig, signal: AbortSignal): void {
+    throwIfAborted(signal);
+    // A refresh may have remapped the live ID while the core was starting.
+    // Keep selection, monitoring and the connected state on the same row.
+    const id = activeServerIdFromState(this.state) ?? server.uuid;
+    const current = id === server.uuid ? server : this.getServer(id);
+    this.deps.configService.setSelectedServerId(current.uuid);
+    this.deps.connectionMonitorService.startMonitoring(current);
   }
 
   private async ensureTunReady(server: VlessConfig): Promise<void> {
@@ -509,8 +516,7 @@ export class ConnectionManager extends EventEmitter {
     await this.awaitNetworkRecovery(signal);
     await this.runtime.start(spec, signal);
     this.deps.configService.clearPendingTunReconnect();
-    this.deps.configService.setSelectedServerId(server.uuid);
-    this.deps.connectionMonitorService.startMonitoring(server);
+    this.commitServer(server, signal);
   }
 
   public connect(serverId: string): Promise<void> {
@@ -561,12 +567,10 @@ export class ConnectionManager extends EventEmitter {
       preserveKillSwitch?: boolean;
     } = {},
   ): Promise<void> {
-    // A regular Cancel keeps protection. An explicit shutdown policy also
-    // applies while a connect, server switch or recovery is in progress.
+    // A background recheck still shows Disconnect. Only a visible connect
+    // or switch is a Cancel, unless shutdown supplies an explicit policy.
     const cancelling =
-      this.state.type === 'switching' ||
-      this.state.type === 'starting' ||
-      (this.state.type === 'connected' && this.healthPolicyArmed);
+      this.state.type === 'switching' || this.state.type === 'starting';
     const preserveKillSwitch = options.preserveKillSwitch ?? cancelling;
     this.abortCurrentOperation();
     return this.enqueue(
@@ -603,8 +607,7 @@ export class ConnectionManager extends EventEmitter {
       }),
       async (signal) => {
         await this.runtime.switch(this.buildSpec(server), signal);
-        this.deps.configService.setSelectedServerId(server.uuid);
-        this.deps.connectionMonitorService.startMonitoring(server);
+        this.commitServer(server, signal);
       },
     );
   }
@@ -647,8 +650,7 @@ export class ConnectionManager extends EventEmitter {
         await this.ensureTunReady(server);
         await this.awaitNetworkRecovery(signal);
         await this.runtime.start(this.buildSpec(server), signal);
-        this.deps.configService.setSelectedServerId(server.uuid);
-        this.deps.connectionMonitorService.startMonitoring(server);
+        this.commitServer(server, signal);
         return true;
       },
     );
@@ -673,6 +675,20 @@ export class ConnectionManager extends EventEmitter {
     );
   }
 
+  private decideRecovery(
+    event: HealthFailureEvent,
+    server: VlessConfig = event.server,
+  ): PolicyDecision {
+    return this.policy.onHealthFailure({
+      server,
+      reason: event.reason,
+      blocking: event.blocking,
+      autoSwitchEnabled: this.getAutoSwitchingEnabled(),
+      servers: this.servers.list(),
+      blockedServerIds: new Set(this.policyState.getBlockedServerIds()),
+    });
+  }
+
   public async handleHealthFailure(event: HealthFailureEvent): Promise<void> {
     if (
       this.state.type !== 'connected' ||
@@ -683,15 +699,7 @@ export class ConnectionManager extends EventEmitter {
     this.healthPolicyArmed = true;
     const mode = this.state.mode;
     const protectedTun = !!this.getKillSwitchStatus();
-    this.policyState.pruneExpired();
-    const decision = this.policy.onHealthFailure({
-      server: event.server,
-      reason: event.reason,
-      blocking: event.blocking,
-      autoSwitchEnabled: this.policyState.getAutoSwitchingEnabled(),
-      servers: this.servers.list(),
-      blockedServerIds: new Set(this.policyState.getBlockedServerIds()),
-    });
+    const decision = this.decideRecovery(event);
     if (decision.action === 'none') {
       this.healthPolicyArmed = false;
       return;
@@ -789,7 +797,9 @@ export class ConnectionManager extends EventEmitter {
     plan: RecoveryPlan,
     generation: number,
   ): Promise<void> {
-    const { event, action, mode, protectedTun, stopped } = plan;
+    const { event, mode, protectedTun, stopped } = plan;
+    let action: PolicyDecision = plan.action;
+    let current = event.server;
     if (generation !== this.generation) return;
     if (stopped) {
       if (this.state.type !== 'failed') return;
@@ -807,6 +817,18 @@ export class ConnectionManager extends EventEmitter {
         });
         return;
       }
+      // The subscription can change while the confirmation probe is running.
+      // Rank the current catalog, including the single-server retry policy.
+      if (action.action === 'switch') {
+        const live = this.servers.get(this.state.serverId);
+        if (!live) {
+          await this.cleanupAfterFailure(event.reason);
+          return;
+        }
+        current = live;
+        action = this.decideRecovery(event, current);
+        if (action.action === 'none') return;
+      }
     }
     if (action.action === 'reconnect' && this.getAutoSwitchingEnabled()) {
       // Read the live id again after a catalog refresh. Never fall back to
@@ -819,11 +841,11 @@ export class ConnectionManager extends EventEmitter {
       return;
     }
     if (event.tunnelProbe) {
-      this.policyState.markBlocked(event.server.uuid);
+      this.policyState.markBlocked(current.uuid);
       this.emit('policy-changed');
     }
     if (action.action === 'switch' && this.getAutoSwitchingEnabled()) {
-      await this.runAutoSwitch(action.candidates, event.server);
+      await this.runAutoSwitch(action.candidates, current);
     } else if (!stopped) {
       await this.cleanupAfterFailure(event.reason);
     }
@@ -913,8 +935,7 @@ export class ConnectionManager extends EventEmitter {
             throwIfAborted(signal);
             this.policyState.unblock(serverId);
             this.policyState.unblock(candidate.uuid);
-            this.deps.configService.setSelectedServerId(candidate.uuid);
-            monitor.startMonitoring(candidate);
+            this.commitServer(candidate, signal);
             this.emit('policy-changed');
             logger.info('ConnectionManager', 'Single server reconnected', {
               attempt,
@@ -950,8 +971,12 @@ export class ConnectionManager extends EventEmitter {
           const budgetMs = CONNECTION_MONITOR_TIMING.autoSwitchBudgetMs;
           let budgetExhausted = false;
           let hostOffline = false;
-          for (const candidate of candidates) {
+          for (const planned of candidates) {
             throwIfAborted(signal);
+            // Earlier attempts can span another catalog refresh.
+            const candidate = this.servers.get(planned.uuid);
+            if (!candidate || !isSameServerIdentity(candidate, planned))
+              continue;
             if (Date.now() - startedAt >= budgetMs) {
               budgetExhausted = true;
               break;
@@ -960,8 +985,7 @@ export class ConnectionManager extends EventEmitter {
             monitor.notifySwitching(candidate, from.name);
             try {
               await this.runtime.switch(this.buildSpec(candidate), signal);
-              this.deps.configService.setSelectedServerId(candidate.uuid);
-              monitor.startMonitoring(candidate);
+              this.commitServer(candidate, signal);
               logger.info('ConnectionManager', 'Auto-switch succeeded', {
                 from: from.name,
                 to: candidate.name,

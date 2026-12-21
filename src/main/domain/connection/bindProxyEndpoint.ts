@@ -2,6 +2,7 @@ import net from 'net';
 import { unbracketIpv6 } from '@/shared/networkAddresses';
 import type { VlessConfig } from '@/shared/types';
 import type { XrayConfig } from '@/shared/xray-types';
+import { findRawProxyOutbound } from '@/main/services/configGenerator/proxyTag';
 
 type MutableNode = Record<string, unknown>;
 
@@ -90,37 +91,31 @@ export function bindProxyEndpointToIp(
   if (!server.rawConfig) return next;
 
   const raw = JSON.parse(JSON.stringify(server.rawConfig)) as XrayConfig;
-  if (Array.isArray(raw.outbounds)) {
-    for (const outbound of raw.outbounds) {
-      if (!outbound || (outbound.tag && outbound.tag !== 'proxy')) continue;
-      const settings = outbound.settings as MutableNode | undefined;
-      if (outbound.protocol === 'wireguard') {
-        // settings.address is the local interface's address list.
-        const peers = settings?.peers;
-        const first = Array.isArray(peers) && asNode(peers[0]);
-        if (strict && (!first || peers.length !== 1))
-          throw new Error('Kill Switch requires exactly one WireGuard peer');
-        if (first) first.endpoint = endpoint;
-        continue;
-      }
-      if (!settings) continue;
-      let domain: string | undefined;
-      if (typeof settings.address === 'string') {
-        if (isDomain(settings.address)) domain = settings.address;
-        settings.address = ip;
-      }
-      const vnext = settings.vnext;
-      if (Array.isArray(vnext)) {
-        for (const entry of vnext) {
-          const node = asNode(entry);
-          if (!node) continue;
-          if (!domain && isDomain(node.address)) domain = node.address;
-          node.address = ip;
-        }
-      }
-      const stream = asNode(outbound.streamSettings);
-      if (domain && stream) keepRawServerName(stream, domain);
+  const outbound = findRawProxyOutbound(raw.outbounds);
+  const settings = asNode(outbound?.settings);
+  if (outbound?.protocol === 'wireguard') {
+    // settings.address is the local interface's address list.
+    const peers = settings?.peers;
+    const first = Array.isArray(peers) && asNode(peers[0]);
+    if (strict && (!first || peers.length !== 1))
+      throw new Error('Kill Switch requires exactly one WireGuard peer');
+    if (first) first.endpoint = endpoint;
+  } else if (outbound && settings) {
+    let domain: string | undefined;
+    const pin = (node: MutableNode | null) => {
+      if (!node || typeof node.address !== 'string') return;
+      if (!domain && isDomain(node.address)) domain = node.address;
+      node.address = ip;
+    };
+    pin(settings);
+    if (Array.isArray(settings.vnext)) {
+      for (const entry of settings.vnext) pin(asNode(entry));
     }
+    // Legacy Trojan, Shadowsocks, HTTP and SOCKS profiles use servers[0].
+    // Match the endpoint selected by parseJsonConfigs, leaving other peers alone.
+    if (Array.isArray(settings.servers)) pin(asNode(settings.servers[0]));
+    const stream = asNode(outbound.streamSettings);
+    if (domain && stream) keepRawServerName(stream, domain);
   }
   next.rawConfig = raw;
   return next;

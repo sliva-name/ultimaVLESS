@@ -11,6 +11,7 @@ import {
 } from '@/main/domain/connection/NetworkModeRuntime';
 import { XrayConfigCompiler } from '@/main/services/XrayConfigCompiler';
 import { DEFAULT_PERFORMANCE_SETTINGS } from '@/shared/types';
+import { parseJsonConfigs } from '@/main/services/subscription/jsonParsing';
 import { makeServer } from '@/test/factories';
 
 const dirs: string[] = [];
@@ -117,6 +118,68 @@ function setup(exceptions = false, empty = false) {
 }
 
 describe('Windows TUN Kill Switch', () => {
+  it.each(['trojan', 'shadowsocks', 'http', 'socks'])(
+    'pins the permitted IP in raw %s settings.servers',
+    async (protocol) => {
+      const { runtime, spec, log, start } = setup();
+      const [server] = parseJsonConfigs([
+        {
+          remarks: 'Legacy profile',
+          outbounds: [
+            {
+              tag: 'proxy',
+              protocol,
+              settings: {
+                servers: [
+                  {
+                    address: 'vpn.example',
+                    port: 443,
+                    ...(protocol === 'trojan' || protocol === 'shadowsocks'
+                      ? { password: 'test' }
+                      : {}),
+                    ...(protocol === 'shadowsocks'
+                      ? { method: 'aes-128-gcm' }
+                      : {}),
+                  },
+                ],
+              },
+              streamSettings: {
+                network: 'tcp',
+                security: 'tls',
+                tlsSettings:
+                  protocol === 'trojan' ? { serverName: 'front.example' } : {},
+              },
+            },
+          ],
+        },
+      ]);
+      expect(server.address).toBe('vpn.example');
+      await runtime.start({ ...spec, server });
+      expect(log).toContain('allow 203.0.113.8 443');
+      const [bound, , opts] = start.mock.calls[0];
+      const cfg = XrayConfigCompiler.compile(bound as typeof server, {
+        logPath: 'test.log',
+        connectionMode: 'tun',
+        killSwitch: true,
+        outboundInterface: opts?.outboundInterface,
+      });
+      const proxy = cfg.outbounds.find((o) => o.tag === 'proxy');
+      expect(proxy?.settings).toMatchObject({
+        servers: [
+          expect.objectContaining({ address: '203.0.113.8', port: 443 }),
+        ],
+      });
+      expect(proxy?.streamSettings).toMatchObject({
+        tlsSettings: {
+          serverName: protocol === 'trojan' ? 'front.example' : 'vpn.example',
+        },
+      });
+      expect(server.rawConfig?.outbounds[0].settings).toMatchObject({
+        servers: [expect.objectContaining({ address: 'vpn.example' })],
+      });
+    },
+  );
+
   it('locks before stopping or looking up the server and attaches before validating', async () => {
     const { runtime, guard, spec, log, start, prepareRoutingPlan } = setup();
     await runtime.start(spec);
