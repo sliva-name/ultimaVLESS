@@ -817,15 +817,10 @@ export class ConnectionManager extends EventEmitter {
         });
         return;
       }
-      // The subscription can change while the confirmation probe is running.
-      // Rank the current catalog, including the single-server retry policy.
       if (action.action === 'switch') {
-        const live = this.servers.get(this.state.serverId);
-        if (!live) {
-          await this.cleanupAfterFailure(event.reason);
-          return;
-        }
-        current = live;
+        // Removing the active subscription can leave the tunnel running.
+        // Keep its identity for ranking, but take candidates only from the live catalog.
+        current = this.servers.get(this.state.serverId) ?? event.server;
         action = this.decideRecovery(event, current);
         if (action.action === 'none') return;
       }

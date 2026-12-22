@@ -216,6 +216,70 @@ describe('session lifecycle', () => {
     }
   });
 
+  it.each([
+    { scenario: 'retains a fallback', target: 'backup' },
+    { scenario: 'replaces the fallback', target: 'replacement' },
+    { scenario: 'leaves no servers', target: null },
+  ])(
+    'handles removal of the active subscription during a recheck when the catalog $scenario',
+    async ({ target }) => {
+      const profile = (uuid: string) =>
+        makeServer({
+          uuid,
+          subscriptionId: uuid,
+          address: uuid + '.example',
+          security: 'tls',
+        });
+      const active = profile('active');
+      let catalog = [active, profile('backup')];
+      const { session, deps, switchRuntime, stop } = createSession({
+        serverRepository: {
+          list: () => catalog,
+          get: (id: string) => catalog.find((s) => s.uuid === id),
+          saveAll: vi.fn(),
+        },
+      });
+      await session.connect(active.uuid);
+      vi.useFakeTimers();
+      try {
+        const probe = Promise.withResolvers<string>();
+        const recheck = deps.connectionMonitorService.recheckBeforeSwitch;
+        recheck.mockReturnValueOnce(probe.promise);
+        await session.handleHealthFailure({
+          server: active,
+          reason: 'tunnel timeout',
+          blocking: true,
+          tunnelProbe: true,
+        });
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(recheck).toHaveBeenCalledOnce();
+
+        // Disabling a subscription drops its rows without ending the session.
+        catalog = target ? [profile(target)] : [];
+        probe.resolve('still-failing');
+        await vi.runAllTimersAsync();
+
+        if (!target) {
+          expect(switchRuntime).not.toHaveBeenCalled();
+          expect(stop).toHaveBeenCalledOnce();
+          expect(session.getPhase()).toBe('failed');
+          return;
+        }
+        expect(switchRuntime).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ server: catalog[0] }),
+          expect.any(AbortSignal),
+        );
+        expect(stop).not.toHaveBeenCalled();
+        expect(session.getConnectionState()).toMatchObject({
+          type: 'connected',
+          serverId: target,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('checks remaining candidates between attempts and commits a remapped winner', async () => {
     const [active, first, removed, last] = [
       'active',
