@@ -23,7 +23,6 @@ import (
 	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/stats"
 	_ "github.com/xtls/xray-core/main/distro/all"
 	_ "github.com/xtls/xray-core/proxy/tun"
 	"github.com/xtls/xray-core/transport/internet"
@@ -261,14 +260,10 @@ func validatePeers(config []byte, endpoint string, strict bool) error {
 func counter(direction string) int64 {
 	mu.Lock()
 	defer mu.Unlock()
-	if instance == nil {
+	if instance == nil || instance.Stats == nil {
 		return 0
 	}
-	manager, ok := instance.GetFeature(stats.ManagerType()).(stats.Manager)
-	if !ok {
-		return 0
-	}
-	c := manager.GetCounter("outbound>>>proxy>>>traffic>>>" + direction)
+	c := instance.Stats.GetCounter("outbound>>>proxy>>>traffic>>>" + direction)
 	if c == nil {
 		return 0
 	}

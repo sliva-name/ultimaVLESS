@@ -13,10 +13,14 @@ import {
   XrayOutbound,
   XrayInbound,
   XrayStreamSettings,
-  XrayMuxSettings,
   XrayRoutingRule,
   XrayTcpSettings,
 } from '@/shared/xray-types';
+import {
+  applyMultiplex,
+  blockingSettings,
+  migrateLegacySettings,
+} from './configGenerator/outboundMigration';
 import {
   createLocalProxyInbounds,
   createTunInbound,
@@ -31,7 +35,6 @@ import {
   normalizeVmessSecurity,
   readRawOutboundAddress,
   readRawVlessEncryption,
-  requiresPublicTrojanMux,
   wireGuardTargetStrategy,
 } from './configGenerator/outboundCompat';
 import {
@@ -72,7 +75,6 @@ type MutableOutbound = MutableConfigNode & {
   tag?: string;
   settings?: MutableConfigNode;
   streamSettings?: MutableStreamSettings;
-  mux?: MutableConfigNode;
 };
 
 type StructuredOutboundProtocol =
@@ -261,7 +263,7 @@ export class XrayConfigPipeline {
     });
     if (connectionMode === 'tun') dropTunMulticast(cfg);
     applySocketOptions(cfg, perf, connectionMode);
-    this.applyBundledVersionConstraint(cfg);
+    this.finalizeConfig(cfg, perf);
 
     return cfg;
   }
@@ -399,7 +401,13 @@ export class XrayConfigPipeline {
     );
   }
 
-  private static applyBundledVersionConstraint(cfg: XrayConfig): void {
+  private static finalizeConfig(
+    cfg: XrayConfig,
+    perf: PerformanceSettings,
+  ): void {
+    for (const outbound of cfg.outbounds ?? []) {
+      if (outbound) applyMultiplex(outbound, perf);
+    }
     const existing =
       cfg.version && typeof cfg.version === 'object' ? cfg.version : {};
     cfg.version = {
@@ -474,8 +482,14 @@ export class XrayConfigPipeline {
    */
   private static migrateRemovedOutboundFields(cfg: XrayConfig): void {
     if (!Array.isArray(cfg.outbounds)) return;
-    for (const outbound of cfg.outbounds as MutableOutbound[]) {
-      if (!outbound) continue;
+    for (const raw of cfg.outbounds) {
+      if (!raw) continue;
+      migrateLegacySettings(raw);
+      if (raw.protocol === 'blackhole') {
+        raw.protocol = 'freedom';
+        raw.settings = blockingSettings(raw.settings?.response);
+      }
+      const outbound = raw as MutableOutbound;
 
       if (outbound.proxySettings !== undefined) {
         const proxySettings = outbound.proxySettings as
@@ -547,23 +561,6 @@ export class XrayConfigPipeline {
       } else if (outbound.streamSettings.sockopt.tcpFastOpen === undefined) {
         outbound.streamSettings.sockopt.tcpFastOpen = perf.tcpFastOpen;
       }
-
-      const hasVisionFlow = this.outboundHasVisionFlow(outbound);
-      // Always rewrite Vision mux: raw subs often leave XUDP mux on, and TUN
-      // DNS (udp/53) then waits on the mux client → ~12s cold-start stall.
-      if (!outbound.mux || hasVisionFlow) {
-        const address = readRawOutboundAddress(outbound.settings);
-        const forceMux =
-          outbound.protocol === 'trojan' &&
-          !!address &&
-          requiresPublicTrojanMux(address);
-        outbound.mux = this.buildMuxSettings(
-          outbound.streamSettings.method ?? outbound.streamSettings.network,
-          hasVisionFlow,
-          perf,
-          { forceMux },
-        );
-      }
     }
   }
 
@@ -584,14 +581,19 @@ export class XrayConfigPipeline {
       }
 
       if (protocol === 'shadowsocks') {
-        const method = this.readShadowsocksMethod(outbound);
-        if (method !== undefined) {
+        const method = outbound.settings?.method;
+        if (typeof method === 'string') {
           assertSupportedShadowsocksMethod(method);
         }
       }
 
-      if (protocol === 'vmess') {
-        this.coerceRawVmessSecurity(outbound);
+      if (
+        protocol === 'vmess' &&
+        typeof outbound.settings?.security === 'string'
+      ) {
+        outbound.settings.security = normalizeVmessSecurity(
+          outbound.settings.security,
+        );
       }
 
       if (
@@ -607,46 +609,6 @@ export class XrayConfigPipeline {
           streamSecurity,
           vlessEncryption: readRawVlessEncryption(outbound.settings),
         });
-      }
-    }
-  }
-
-  private static readShadowsocksMethod(
-    outbound: MutableOutbound,
-  ): string | undefined {
-    const settings = outbound.settings;
-    if (!settings) return undefined;
-    if (typeof settings.method === 'string') return settings.method;
-    const servers = settings.servers;
-    if (
-      Array.isArray(servers) &&
-      servers[0] &&
-      typeof servers[0] === 'object'
-    ) {
-      const method = (servers[0] as Record<string, unknown>).method;
-      if (typeof method === 'string') return method;
-    }
-    return undefined;
-  }
-
-  private static coerceRawVmessSecurity(outbound: MutableOutbound): void {
-    const settings = outbound.settings;
-    if (!settings) return;
-    if (typeof settings.security === 'string') {
-      settings.security = normalizeVmessSecurity(settings.security);
-    }
-    const vnext = settings.vnext;
-    if (!Array.isArray(vnext)) return;
-    for (const server of vnext) {
-      if (!server || typeof server !== 'object') continue;
-      const users = (server as Record<string, unknown>).users;
-      if (!Array.isArray(users)) continue;
-      for (const user of users) {
-        if (!user || typeof user !== 'object') continue;
-        const account = user as Record<string, unknown>;
-        if (typeof account.security === 'string') {
-          account.security = normalizeVmessSecurity(account.security);
-        }
       }
     }
   }
@@ -818,33 +780,6 @@ export class XrayConfigPipeline {
         delete headers?.[hostHeader];
       }
     }
-  }
-
-  private static outboundHasVisionFlow(outbound: MutableOutbound): boolean {
-    const settings = outbound.settings as MutableConfigNode | undefined;
-    if (!settings) return false;
-    // Simplified VLESS outbound (current Project X docs).
-    if (typeof settings.flow === 'string' && settings.flow.trim() !== '') {
-      return true;
-    }
-    // Legacy vnext form still appears in some subscription JSON.
-    const vnext = settings.vnext;
-    if (!Array.isArray(vnext)) return false;
-    for (const server of vnext) {
-      if (!server || typeof server !== 'object') continue;
-      const users = (server as Record<string, unknown>).users;
-      if (!Array.isArray(users)) continue;
-      for (const user of users as Array<Record<string, unknown>>) {
-        if (
-          user.flow &&
-          typeof user.flow === 'string' &&
-          user.flow.trim() !== ''
-        ) {
-          return true;
-        }
-      }
-    }
-    return false;
   }
 
   private static applyPerfToRouting(
@@ -1107,7 +1042,7 @@ export class XrayConfigPipeline {
       outbounds: [
         outbound,
         { protocol: 'freedom', tag: 'direct', settings: {} },
-        { protocol: 'blackhole', tag: 'block', settings: {} },
+        { protocol: 'freedom', tag: 'block', settings: blockingSettings() },
       ],
       routing: {
         domainStrategy: perf.domainStrategy,
@@ -1121,7 +1056,7 @@ export class XrayConfigPipeline {
     });
     if (connectionMode === 'tun') dropTunMulticast(cfg);
     applySocketOptions(cfg, perf, connectionMode);
-    this.applyBundledVersionConstraint(cfg);
+    this.finalizeConfig(cfg, perf);
     return cfg;
   }
 
@@ -1362,11 +1297,6 @@ export class XrayConfigPipeline {
 
     const hasVisionFlow =
       protocol === 'vless' && !!(config.flow && config.flow.trim() !== '');
-    const forceMux =
-      protocol === 'trojan' && requiresPublicTrojanMux(config.address);
-    const mux = this.buildMuxSettings(transport, hasVisionFlow, perf, {
-      forceMux,
-    });
 
     const outbound: XrayOutbound = {
       protocol,
@@ -1375,7 +1305,6 @@ export class XrayConfigPipeline {
         ...streamSettings,
         sockopt: { tcpFastOpen: perf.tcpFastOpen },
       },
-      mux,
       tag: 'proxy',
     };
     return outbound;
@@ -1503,45 +1432,5 @@ export class XrayConfigPipeline {
     delete existingXmux.maxConcurrency;
     existingXmux.maxConnections = maxConnections;
     xhttp.extra = { ...existingExtra, xmux: existingXmux };
-  }
-
-  private static buildMuxSettings(
-    transport: unknown,
-    hasVisionFlow: boolean,
-    perf: PerformanceSettings,
-    options: { forceMux?: boolean } = {},
-  ): XrayMuxSettings {
-    // XHTTP multiplexes by itself (XMUX), and an XHTTP inbound only lets UDP
-    // through Mux.Cool (`app/proxyman/inbound`), so TCP over Mux would fail.
-    if (
-      transport === 'grpc' ||
-      transport === 'hysteria' ||
-      transport === 'xhttp' ||
-      transport === 'splithttp'
-    ) {
-      return { enabled: false };
-    }
-    if (hasVisionFlow) {
-      // Vision + XUDP mux makes TUN DNS (and the first REALITY dial) wait on
-      // the mux client. Disable mux entirely for Vision outbounds.
-      return { enabled: false };
-    }
-    if (transport === 'xdrive') {
-      // XDRIVE carries every connection over Mux.Cool and Xray rejects it
-      // without; upstream main turns Mux on for it by itself (c5ccb356a).
-      return {
-        enabled: true,
-        concurrency: perf.muxConcurrency,
-        xudpConcurrency: perf.xudpConcurrency,
-        xudpProxyUDP443:
-          perf.xudpProxyUDP443 === 'skip' ? 'reject' : perf.xudpProxyUDP443,
-      };
-    }
-    return {
-      enabled: options.forceMux === true ? true : perf.muxEnabled,
-      concurrency: perf.muxConcurrency,
-      xudpConcurrency: perf.xudpConcurrency,
-      xudpProxyUDP443: perf.xudpProxyUDP443,
-    };
   }
 }

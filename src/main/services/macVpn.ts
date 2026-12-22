@@ -68,8 +68,10 @@ export function packetConfig(source: XrayConfig, strict: boolean): XrayConfig {
       },
     ],
     outbounds: source.outbounds.map((o) =>
-      strict && o.tag === 'direct'
-        ? { tag: 'direct', protocol: 'blackhole', settings: {} }
+      // The native provider only admits the unconditional blackhole alias
+      // for blocked tags. Never allow arbitrary freedom settings in strict mode.
+      o.tag === 'block' || (strict && o.tag === 'direct')
+        ? { tag: o.tag, protocol: 'blackhole', settings: {} }
         : o,
     ),
     routing: source.routing,

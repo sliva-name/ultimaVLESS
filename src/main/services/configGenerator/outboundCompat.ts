@@ -299,14 +299,6 @@ export function assertAllowInsecureNotUsed(
   }
 }
 
-/**
- * Public Trojan without Mux forms detectable TLS-in-TLS (TiT).
- * Project X docs require Mux for public Trojan outbounds.
- */
-export function requiresPublicTrojanMux(address: string): boolean {
-  return !isPrivateOrLocalEndpoint(address);
-}
-
 /** Values the removed WireGuard `settings.domainStrategy` accepted. */
 const WIREGUARD_DOMAIN_STRATEGIES = new Map([
   ['forceip', 'ForceIP'],

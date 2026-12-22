@@ -49,7 +49,6 @@ function isDropRule(rule: unknown): boolean {
  * once leaves nothing behind. LAN discovery is unaffected: Windows sends those
  * queries out the real adapter as well.
  *
- * `finalRules` is Xray v26.11.9's name; later versions call it `firewall`.
  * @see https://xtls.github.io/config/outbounds/freedom.html
  */
 export function dropTunMulticast(cfg: XrayConfig): void {
@@ -57,14 +56,14 @@ export function dropTunMulticast(cfg: XrayConfig): void {
     (outbound) => outbound?.tag === 'direct' && outbound.protocol === 'freedom',
   );
   if (!direct) return;
-  // Not the final outbound then: Xray ignores its finalRules.
+  // Not the final outbound then: Xray ignores its firewall.
   if (asNode(asNode(direct.streamSettings)?.sockopt)?.dialerProxy) return;
 
   const settings = asNode(direct.settings) ?? {};
-  const kept = Array.isArray(settings.finalRules)
-    ? settings.finalRules.filter((rule) => !isDropRule(rule))
+  const kept = Array.isArray(settings.firewall)
+    ? settings.firewall.filter((rule) => !isDropRule(rule))
     : [];
-  settings.finalRules = [
+  settings.firewall = [
     { ...DROP_LOCAL_LINK_ONLY, ip: [...LOCAL_LINK_ONLY_IPS] },
     ...kept,
   ];

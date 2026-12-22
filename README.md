@@ -1,5 +1,8 @@
 # Ultima VLESS Client
 
+> [!CAUTION]
+> **Не сливать в `main` до публикации и проверки Android-библиотеки `libv2ray.aar` версии 26.12.22.** [Проверки перед слиянием](RELEASE_CHECKLIST.md).
+
 *Язык / Language*:
 
 [![Русский](https://img.shields.io/badge/🇷🇺_Русский-green?style=flat-square)](README.md)

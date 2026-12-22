@@ -30,6 +30,31 @@ func TestStrictConfig(t *testing.T) {
 	}
 }
 
+func TestProxyCounters(t *testing.T) {
+	cfg, err := core.LoadConfig("json", strings.NewReader(`{"stats":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := core.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance = engine
+	defer stop()
+	upload, err := engine.Stats.RegisterCounter("outbound>>>proxy>>>traffic>>>uplink")
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload.Add(37)
+	if counter("uplink") != 37 || counter("downlink") != 0 {
+		t.Fatal("proxy traffic counters are unavailable or mixed")
+	}
+	stop()
+	if counter("uplink") != 0 {
+		t.Fatal("stale traffic after stop")
+	}
+}
+
 func TestFirstHop(t *testing.T) {
 	defer stop()
 	a := netip.MustParseAddrPort("[2001:db8::1]:443")

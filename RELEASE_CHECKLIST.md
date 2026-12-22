@@ -1,5 +1,12 @@
 # Windows Release Checklist
 
+> [!CAUTION]
+> **Не сливать ветку Xray 26.12.22 в `main` и не выпускать релиз, пока не готова Android-библиотека.**
+> Дождитесь [libv2ray.aar v26.12.22](https://github.com/2dust/AndroidLibXrayLite/releases) с опубликованной SHA-256.
+> На чистой сборке выполните `npm --prefix mobile run fetch:core` и `npm --prefix mobile run apk:debug`.
+> Проверьте запуск VPN со старой JSON-подпиской, переподключение и счётчики трафика на Android.
+> Снимите это предупреждение после успешных проверок. Использовать AAR от прошлой версии нельзя.
+
 ## Preflight
 
 - Ensure `package.json` and `package-lock.json` use the same app version.

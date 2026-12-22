@@ -56,7 +56,7 @@ function direct(server: VlessConfig, connectionMode: ConnectionMode) {
 describe('TUN: direct ends multicast and broadcast flows at once', () => {
   it('refuses them in direct, for a link and for a JSON config', () => {
     for (const server of [linkServer(), jsonServer()]) {
-      expect(direct(server, 'tun').settings).toEqual({ finalRules: [DROP] });
+      expect(direct(server, 'tun').settings).toEqual({ firewall: [DROP] });
     }
   });
 
@@ -72,7 +72,7 @@ describe('TUN: direct ends multicast and broadcast flows at once', () => {
     );
     expect(settings).toEqual({
       domainStrategy: 'UseIP',
-      finalRules: [DROP, own],
+      firewall: [DROP, own],
     });
   });
 

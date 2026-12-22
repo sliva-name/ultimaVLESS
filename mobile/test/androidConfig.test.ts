@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { parseJsonConfigs } from '@/main/services/subscription/jsonParsing';
+import { XrayConfigCompiler } from '@/main/services/XrayConfigCompiler';
 import { DEFAULT_PERFORMANCE_SETTINGS } from '@/shared/types';
 import type { XrayConfig } from '@/shared/xray-types';
 import { TUN_IPV6_ADDRESS } from '@/main/services/tunRoute/constants';
@@ -67,6 +69,55 @@ describe('planAndroidRouting', () => {
 });
 
 describe('adaptConfigForAndroid', () => {
+  it('passes a legacy profile to the VPN with the pinned version and native multiplex', () => {
+    const id = 'd210be0d-a4e7-459f-8121-9ae011f38891';
+    const [server] = parseJsonConfigs([
+      {
+        outbounds: [
+          {
+            protocol: 'vless',
+            tag: 'proxy',
+            settings: {
+              vnext: [
+                {
+                  address: 'vpn.example',
+                  port: 443,
+                  users: [{ id, encryption: 'none' }],
+                },
+              ],
+            },
+            mux: { enabled: true, concurrency: 6, xudpConcurrency: 4 },
+            streamSettings: {
+              security: 'tls',
+              tlsSettings: { serverName: 'vpn.example' },
+            },
+          },
+        ],
+      },
+    ]);
+    const cfg = XrayConfigCompiler.compile(server, {
+      connectionMode: 'tun',
+      logPath: '',
+      performanceSettings: planAndroidRouting(perf, 'tun').performanceSettings,
+    });
+    const vpn = adaptConfigForAndroid(cfg, 'tun');
+    expect(vpn.version?.min).toBe('26.12.22');
+    expect(vpn.outbounds?.[0].settings).toEqual({
+      address: 'vpn.example',
+      port: 443,
+      id,
+      encryption: 'none',
+      multiplex: {
+        maxInnerConns: 6,
+        xudpMaxInnerConns: 4,
+        xudpProxyUDP443: 'reject',
+      },
+    });
+    expect(vpn.outbounds?.[0]).not.toHaveProperty('mux');
+    expect(vpn.api).toBeUndefined();
+    expect(server.rawConfig?.outbounds?.[0].settings).toHaveProperty('vnext');
+  });
+
   const tunConfig = (): XrayConfig =>
     ({
       inbounds: [

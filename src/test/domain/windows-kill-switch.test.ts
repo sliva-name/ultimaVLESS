@@ -165,10 +165,10 @@ describe('Windows TUN Kill Switch', () => {
       });
       const proxy = cfg.outbounds.find((o) => o.tag === 'proxy');
       expect(proxy?.settings).toMatchObject({
-        servers: [
-          expect.objectContaining({ address: '203.0.113.8', port: 443 }),
-        ],
+        address: '203.0.113.8',
+        port: 443,
       });
+      expect(proxy?.settings).not.toHaveProperty('servers');
       expect(proxy?.streamSettings).toMatchObject({
         tlsSettings: {
           serverName: protocol === 'trojan' ? 'front.example' : 'vpn.example',

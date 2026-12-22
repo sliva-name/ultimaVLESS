@@ -2,8 +2,9 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-/** Match Project X docs (TUN gateway/auto-route, tunnel inbound, dokodemo rewriteAddress). */
-const DEFAULT_XRAY_VERSION = 'v26.11.9';
+import { bundledXrayVersion } from './bundled-xray-version.mjs';
+
+const DEFAULT_XRAY_VERSION = bundledXrayVersion();
 
 const RELEASE_API_URL =
   'https://api.github.com/repos/XTLS/Xray-core/releases/latest';
@@ -58,7 +59,6 @@ function getCandidateNames(platform, arch) {
       return [
         'Xray-linux-arm64-v8a.zip',
         'Xray-linux-arm64.zip',
-        'Xray-linux-64.zip',
       ];
     }
     return ['Xray-linux-64.zip', 'Xray-linux-amd64.zip'];
@@ -68,7 +68,6 @@ function getCandidateNames(platform, arch) {
       return [
         'Xray-macos-arm64-v8a.zip',
         'Xray-macos-arm64.zip',
-        'Xray-macos-64.zip',
       ];
     }
     return ['Xray-macos-64.zip', 'Xray-macos-amd64.zip'];

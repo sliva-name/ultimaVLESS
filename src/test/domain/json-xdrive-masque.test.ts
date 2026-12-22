@@ -46,20 +46,24 @@ describe('XDRIVE from JSON configs', () => {
     const server = parse(xdrive({ mux: { enabled: true, concurrency: 8 } }));
     expect(server.type).toBe('xdrive');
     expect(describeServer(server)).toBe('VLESS · XDRIVE');
-    expect(proxy(server).mux).toEqual({ enabled: true, concurrency: 8 });
+    expect(proxy(server)).not.toHaveProperty('mux');
+    expect(proxy(server).settings?.multiplex).toMatchObject({
+      maxInnerConns: 8,
+    });
   });
 
   it('turns Mux on, which XDRIVE needs, even with Mux off in the settings', () => {
-    expect(proxy(parse(xdrive()), { muxEnabled: false }).mux).toEqual({
-      enabled: true,
-      concurrency: 8,
-      xudpConcurrency: 16,
+    expect(
+      proxy(parse(xdrive()), { muxEnabled: false }).settings?.multiplex,
+    ).toEqual({
+      maxInnerConns: 8,
+      xudpMaxInnerConns: 16,
       xudpProxyUDP443: 'reject',
     });
     // Xray rejects "skip" on XDRIVE.
     expect(
-      proxy(parse(xdrive()), { xudpProxyUDP443: 'skip' }).mux?.xudpProxyUDP443,
-    ).toBe('reject');
+      proxy(parse(xdrive()), { xudpProxyUDP443: 'skip' }).settings?.multiplex,
+    ).toMatchObject({ xudpProxyUDP443: 'reject' });
   });
 });
 

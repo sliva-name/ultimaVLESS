@@ -1,5 +1,8 @@
 # Ultima VLESS Client
 
+> [!CAUTION]
+> **Do not merge into `main` until the Android `libv2ray.aar` for Xray 26.12.22 is available and verified.** [Merge checklist](RELEASE_CHECKLIST.md).
+
 *Language / Язык*:
 
 [![Русский](https://img.shields.io/badge/🇷🇺_Русский-lightgrey?style=flat-square)](README.md)
