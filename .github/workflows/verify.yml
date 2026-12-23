@@ -14,7 +14,7 @@ permissions:
 jobs:
   macos-vpn:
     name: macOS Network Extension and packet flow
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

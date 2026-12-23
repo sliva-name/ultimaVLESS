@@ -182,7 +182,7 @@ jobs:
   build-macos:
     name: Build & Publish macOS
     needs: create-release
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     env:
       RELEASE_TAG: ${{ needs.create-release.outputs.tag_name }}
     steps:
