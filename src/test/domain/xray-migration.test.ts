@@ -36,7 +36,7 @@ function compile(outbound: XrayOutbound, ...extra: XrayOutbound[]) {
         muxEnabled: true,
       },
     },
-  ).outbounds;
+  ).outbounds!;
 }
 
 describe('Xray 26.12.22 subscription compatibility', () => {
@@ -97,11 +97,11 @@ describe('Xray 26.12.22 subscription compatibility', () => {
       ]);
       const original = structuredClone(server.rawConfig);
       const cfg = XrayConfigCompiler.compile(server, runtime);
-      expect(cfg.outbounds[0]).toMatchObject({
+      expect(cfg.outbounds?.[0]).toMatchObject({
         protocol,
         streamSettings: { tlsSettings: { serverName: 'front.example' } },
       });
-      expect(cfg.outbounds[0].settings).toEqual({
+      expect(cfg.outbounds?.[0].settings).toEqual({
         ...endpoint,
         ...identity,
         ...expected,
@@ -125,10 +125,12 @@ describe('Xray 26.12.22 subscription compatibility', () => {
       makeServer({ security: 'tls', sni: 'example.org' }),
       { ...runtime, via },
     );
-    expect(cfg.outbounds.find((o) => o.tag === 'chain-via')?.settings).toEqual({
-      ...endpoint,
-      ...httpAuth,
-    });
+    expect(cfg.outbounds?.find((o) => o.tag === 'chain-via')?.settings).toEqual(
+      {
+        ...endpoint,
+        ...httpAuth,
+      },
+    );
     const outputs = compile(proxy('vmess', { ...endpoint, id }), {
       ...proxy('vmess', legacy({ id })),
       tag: 'second',
@@ -194,6 +196,67 @@ describe('Xray 26.12.22 subscription compatibility', () => {
     ).toThrow(/exactly one entry in users/);
   });
 
+  it.each(['link', 'JSON'] as const)(
+    'leaves multicast filtering to the TUN core and retains DNS protection for a %s profile',
+    (kind) => {
+      const server =
+        kind === 'link'
+          ? makeServer({ security: 'tls', sni: endpoint.address })
+          : parseJsonConfigs([
+              {
+                outbounds: [proxy('vless', legacy({ id, encryption: 'none' }))],
+              },
+            ])[0]!;
+      const cfg = XrayConfigCompiler.compile(server, {
+        ...runtime,
+        blockDnsLeaks: true,
+      });
+      const direct = cfg.outbounds?.find((o) => o.tag === 'direct');
+      expect(direct).toMatchObject({ protocol: 'freedom' });
+      expect(direct?.settings).not.toHaveProperty('firewall');
+      expect(direct?.settings).not.toHaveProperty('finalRules');
+      expect(
+        cfg.inbounds?.find((i) => i.protocol === 'tun')?.settings,
+      ).toMatchObject({
+        autoSystemWfpBlockLeak: ['dns'],
+        dns: DEFAULT_PERFORMANCE_SETTINGS.remoteDnsServers,
+      });
+      // The resolver's own queries must not be hijacked a second time.
+      expect(cfg.routing?.rules.slice(0, 2)).toMatchObject([
+        { inboundTag: ['dns-module'], outboundTag: 'proxy' },
+        { network: 'udp,tcp', port: '53', outboundTag: 'dns-out' },
+      ]);
+      expect(cfg.outbounds?.find((o) => o.tag === 'dns-out')).toMatchObject({
+        protocol: 'dns',
+        streamSettings: { sockopt: { dialerProxy: 'proxy' } },
+      });
+    },
+  );
+
+  it.each(['firewall', 'finalRules'])(
+    'keeps explicit %s in subscription order, including custom multicast rules',
+    (field) => {
+      const rules = [
+        { action: 'block', port: '25' },
+        {
+          action: 'block',
+          ip: ['224.0.0.0/4', '255.255.255.255/32', 'ff00::/8'],
+          delay: 5,
+          logLevel: 'warning',
+        },
+      ];
+      const outputs = compile(proxy('vmess', { ...endpoint, id }), {
+        tag: 'direct',
+        protocol: 'freedom',
+        settings: { domainStrategy: 'UseIP', [field]: rules },
+      });
+      expect(outputs.find((o) => o.tag === 'direct')?.settings).toEqual({
+        domainStrategy: 'UseIP',
+        firewall: rules,
+      });
+    },
+  );
+
   it('keeps unconditional blocking and preserves the subscription firewall ahead of obsolete finalRules', () => {
     const modern = { action: 'block', port: '25' };
     const outputs = compile(
@@ -210,10 +273,7 @@ describe('Xray 26.12.22 subscription compatibility', () => {
       },
     );
     expect(outputs.find((o) => o.tag === 'direct')?.settings).toEqual({
-      firewall: [
-        expect.objectContaining({ action: 'block', delay: 0 }),
-        modern,
-      ],
+      firewall: [modern],
     });
     expect(outputs.find((o) => o.tag === 'block')).toEqual({
       tag: 'block',
