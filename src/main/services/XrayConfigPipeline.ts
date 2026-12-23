@@ -499,11 +499,16 @@ export class XrayConfigPipeline {
     for (const raw of cfg.outbounds) {
       if (!raw) continue;
       migrateLegacySettings(raw);
-      if (raw.protocol === 'blackhole') {
-        raw.protocol = 'freedom';
-        raw.settings = blockingSettings(raw.settings?.response);
-      }
       const outbound = raw as MutableOutbound;
+      if (raw.protocol === 'blackhole') {
+        const settings = blockingSettings(raw.settings?.response);
+        const tag = raw.tag;
+        for (const key of Object.keys(outbound)) delete outbound[key];
+        if (tag !== undefined) raw.tag = tag;
+        raw.protocol = 'freedom';
+        raw.settings = settings;
+        continue;
+      }
 
       if (outbound.proxySettings !== undefined) {
         const proxySettings = outbound.proxySettings as

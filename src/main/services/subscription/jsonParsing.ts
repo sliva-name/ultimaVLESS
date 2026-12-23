@@ -143,34 +143,13 @@ export function parseJsonConfigs(configs: unknown[]): VlessConfig[] {
         protocol,
         asRecord(outbound.settings) ?? undefined,
       );
-      const vnext = asArray(settings?.vnext);
-      if (vnext.length > 0) {
-        const firstVnext = asRecord(vnext[0]);
-        if (firstVnext) {
-          address = asString(firstVnext.address);
-          port = asNumber(firstVnext.port);
-          const users = asArray(firstVnext.users);
-          if (users.length > 0) {
-            const firstUser = asRecord(users[0]);
-            if (firstUser) {
-              userUUID = asString(firstUser.id);
-              flow = asString(firstUser.flow);
-              encryption = asString(firstUser.encryption, 'none') || 'none';
-            }
-          }
-        }
-      }
-
       // Docs-style flat VLESS outbound: settings.address / settings.port / settings.id (no vnext).
-      if (
-        (!address || !port) &&
-        settings &&
-        ['vless', 'vmess'].includes(protocol)
-      ) {
-        const flatAddr = asString(settings.address);
+      // Prefer flat address when present to match Xray migration and endpoint pinning.
+      if (settings && ['vless', 'vmess'].includes(protocol)) {
+        const flatAddr = asString(settings.address).trim();
         const flatPort = asNumber(settings.port);
         if (flatAddr && flatPort) {
-          address = flatAddr;
+          address = asString(settings.address);
           port = flatPort;
           userUUID = asString(settings.id);
           flow = asString(settings.flow);
@@ -178,9 +157,31 @@ export function parseJsonConfigs(configs: unknown[]): VlessConfig[] {
         }
       }
 
+      if (!address || !port) {
+        const vnext = asArray(settings?.vnext);
+        if (vnext.length > 0) {
+          const firstVnext = asRecord(vnext[0]);
+          if (firstVnext) {
+            address = asString(firstVnext.address);
+            port = asNumber(firstVnext.port);
+            const users = asArray(firstVnext.users);
+            if (users.length > 0) {
+              const firstUser = asRecord(users[0]);
+              if (firstUser) {
+                userUUID = asString(firstUser.id);
+                flow = asString(firstUser.flow);
+                encryption = asString(firstUser.encryption, 'none') || 'none';
+              }
+            }
+          }
+        }
+      }
+
       if ((!address || !port) && protocol === 'trojan' && settings) {
         const servers = asArray(settings.servers);
-        const s0 = asRecord(servers[0]) ?? settings;
+        const s0 = asString(settings.address).trim()
+          ? settings
+          : (asRecord(servers[0]) ?? settings);
         address = asString(s0.address);
         port = asNumber(s0.port);
         trojanPasswordToken = asString(s0.password);
@@ -188,7 +189,9 @@ export function parseJsonConfigs(configs: unknown[]): VlessConfig[] {
 
       if ((!address || !port) && protocol === 'shadowsocks' && settings) {
         const servers = asArray(settings.servers);
-        const s0 = asRecord(servers[0]) ?? settings;
+        const s0 = asString(settings.address).trim()
+          ? settings
+          : (asRecord(servers[0]) ?? settings);
         address = asString(s0.address);
         port = asNumber(s0.port);
         shadowsocksMethod = asString(s0.method);
@@ -202,7 +205,9 @@ export function parseJsonConfigs(configs: unknown[]): VlessConfig[] {
 
       // Flat `address`/`user`/`pass`, or the older `servers[0].users[0]`.
       if ((protocol === 'socks' || protocol === 'http') && settings) {
-        const server = asRecord(asArray(settings.servers)[0]);
+        const server = asString(settings.address).trim()
+          ? null
+          : asRecord(asArray(settings.servers)[0]);
         if (server) {
           const user = asRecord(asArray(server.users)[0]);
           address = asString(server.address);

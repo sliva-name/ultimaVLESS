@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bindProxyEndpointToIp } from '@/main/domain/connection/bindProxyEndpoint';
+import { attachChain } from '@/main/services/configGenerator/chain';
 import { XrayConfigCompiler } from '@/main/services/XrayConfigCompiler';
 import { packetConfig } from '@/main/services/macVpn';
 import { parseJsonConfigs } from '@/main/services/subscription/jsonParsing';
@@ -121,6 +122,68 @@ describe('Legacy Mux UDP/443 policy', () => {
     expect(cfg.routing!.rules).not.toContainEqual(
       expect.objectContaining(block),
     );
+  });
+
+  it('scopes catch-all UDP rules to IP matching under IPIfNonMatch', () => {
+    const cfg = XrayConfigCompiler.compile(
+      makeServer({
+        rawConfig: {
+          outbounds: [
+            {
+              ...proxy,
+              mux: {
+                enabled: true,
+                concurrency: 8,
+                xudpConcurrency: -1,
+                xudpProxyUDP443: 'reject',
+              },
+            },
+          ],
+          routing: {
+            domainStrategy: 'IPIfNonMatch',
+            rules: [
+              { type: 'field', ip: ['203.0.113.0/24'], outboundTag: 'block' },
+            ],
+          },
+        },
+      }),
+      runtime,
+    );
+    const rules = cfg.routing!.rules;
+    const ipBlock = rules.findIndex(
+      (r) =>
+        !r.inboundTag &&
+        r.outboundTag === 'block' &&
+        Array.isArray(r.ip) &&
+        r.ip.includes('203.0.113.0/24'),
+    );
+    const catchAllBlock = rules.findIndex(
+      (r) =>
+        !r.inboundTag &&
+        r.outboundTag === 'block' &&
+        r.network === 'udp' &&
+        r.port === '443',
+    );
+    const catchAllUdp = rules.findIndex(
+      (r) =>
+        !r.inboundTag &&
+        r.outboundTag === 'proxy-udp' &&
+        r.network === 'udp',
+    );
+    expect(ipBlock).toBeGreaterThanOrEqual(0);
+    expect(catchAllBlock).toBeGreaterThan(ipBlock);
+    expect(catchAllUdp).toBeGreaterThan(catchAllBlock);
+    expect(rules[catchAllBlock]).toMatchObject({
+      ip: ['0.0.0.0/0', '::/0'],
+      network: 'udp',
+      port: '443',
+      outboundTag: 'block',
+    });
+    expect(rules[catchAllUdp]).toMatchObject({
+      ip: ['0.0.0.0/0', '::/0'],
+      network: 'udp',
+      outboundTag: 'proxy-udp',
+    });
   });
 });
 
@@ -257,6 +320,74 @@ describe('Legacy TCP Mux with XUDP explicitly disabled', () => {
     expect(() =>
       compile([split, { tag: 'proxy-udp', protocol: 'freedom', settings: {} }]),
     ).toThrow(/proxy-udp/);
+  });
+
+  it('strips generated udp/443 block rules on re-import without duplicating or leaking into sites mode', () => {
+    const customBlock: XrayRoutingRule = {
+      type: 'field',
+      domain: ['domain:ads.example'],
+      network: 'udp',
+      port: '443',
+      outboundTag: 'block',
+    };
+    const source = compile(
+      [{ ...split, mux: { ...mux, xudpProxyUDP443: 'reject' } }],
+      {},
+      [customBlock],
+    );
+    const [reimported] = parseJsonConfigs([source]);
+    const allMode = XrayConfigCompiler.compile(reimported, runtime);
+    expect(
+      allMode.routing!.rules.filter(
+        (r) =>
+          !r.inboundTag &&
+          r.outboundTag === 'block' &&
+          r.network === 'udp' &&
+          r.port === '443' &&
+          !r.domain,
+      ),
+    ).toHaveLength(1);
+    const sitesMode = XrayConfigCompiler.compile(reimported, {
+      ...runtime,
+      performanceSettings: {
+        ...DEFAULT_PERFORMANCE_SETTINGS,
+        routingMode: 'sites',
+        proxyDomains: ['target.example'],
+        bypassDomains: [],
+      },
+    });
+    expect(
+      sitesMode.routing!.rules.some(
+        (r) =>
+          !r.inboundTag &&
+          r.outboundTag === 'block' &&
+          r.network === 'udp' &&
+          r.port === '443' &&
+          !r.domain,
+      ),
+    ).toBe(false);
+    expect(sitesMode.routing!.rules).toContainEqual(customBlock);
+  });
+
+  it('chains proxy-udp explicitly even when outbounds do not share references', () => {
+    const base = JSON.parse(
+      JSON.stringify(
+        compile([{ ...split, mux: { ...mux, xudpProxyUDP443: 'allow' } }]),
+      ),
+    ) as ReturnType<typeof compile>;
+    const via = XrayConfigCompiler.compile(
+      makeServer({ security: 'tls', address: '192.0.2.12' }),
+      runtime,
+    );
+    attachChain(base, via);
+    const chainedProxy = base.outbounds!.find((o) => o.tag === 'proxy');
+    const chainedUdp = base.outbounds!.find((o) => o.tag === 'proxy-udp');
+    expect(chainedProxy?.streamSettings?.sockopt).toMatchObject({
+      dialerProxy: 'chain-via',
+    });
+    expect(chainedUdp?.streamSettings?.sockopt).toMatchObject({
+      dialerProxy: 'chain-via',
+    });
   });
 });
 
@@ -553,5 +684,41 @@ describe('Reserved block outbound', () => {
     expect(() =>
       compile([proxy, { protocol: 'freedom', tag: 'block', ...options }]),
     ).toThrow(/tag "block"/);
+  });
+
+  it('strips dialerProxy, proxySettings and extra fields when migrating legacy blackhole', () => {
+    const source = compile([
+      proxy,
+      {
+        protocol: 'blackhole',
+        tag: 'block',
+        settings: { response: { type: 'http' } },
+        streamSettings: { sockopt: { dialerProxy: 'direct' } },
+        proxySettings: { tag: 'direct' },
+        sendThrough: '192.0.2.1',
+        targetStrategy: 'UseIP',
+      } as XrayOutbound,
+    ]);
+    const block = source.outbounds!.find((o) => o.tag === 'block');
+    expect(block).toEqual({
+      tag: 'block',
+      protocol: 'freedom',
+      settings: {
+        firewall: [
+          {
+            action: 'block',
+            delay: 0,
+            logLevel: 'none',
+            reply: { type: 'http' },
+          },
+        ],
+      },
+    });
+    const [reimported] = parseJsonConfigs([source]);
+    expect(
+      XrayConfigCompiler.compile(reimported, runtime).outbounds!.find(
+        (o) => o.tag === 'block',
+      ),
+    ).toEqual(block);
   });
 });

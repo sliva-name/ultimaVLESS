@@ -290,4 +290,127 @@ describe('Xray 26.12.22 subscription compatibility', () => {
       },
     });
   });
+
+  it.each([
+    [
+      'vless',
+      {
+        ...endpoint,
+        id,
+        encryption: 'none',
+        vnext: [{ address: 'stale.example', port: 1, users: [{ id: 'stale' }] }],
+      },
+      { id, encryption: 'none' },
+    ],
+    [
+      'vmess',
+      {
+        ...endpoint,
+        id,
+        security: 'auto',
+        vnext: [{ address: 'stale.example', port: 1, users: [{ id: 'stale' }] }],
+      },
+      { id, security: 'auto' },
+    ],
+    [
+      'trojan',
+      {
+        ...endpoint,
+        password: 'secret',
+        servers: [{ address: 'stale.example', port: 1, password: 'stale' }],
+      },
+      { password: 'secret' },
+    ],
+    [
+      'shadowsocks',
+      {
+        ...endpoint,
+        method: 'aes-128-gcm',
+        password: 'secret',
+        servers: [
+          {
+            address: 'stale.example',
+            port: 1,
+            method: 'chacha20-poly1305',
+            password: 'stale',
+          },
+        ],
+      },
+      { method: 'aes-128-gcm', password: 'secret' },
+    ],
+    [
+      'http',
+      {
+        ...endpoint,
+        ...httpAuth,
+        servers: [
+          {
+            address: 'stale.example',
+            port: 1,
+            users: [{ user: 'stale', pass: 'stale' }],
+          },
+        ],
+      },
+      httpAuth,
+    ],
+    [
+      'socks',
+      {
+        ...endpoint,
+        ...httpAuth,
+        servers: [
+          {
+            address: 'stale.example',
+            port: 1,
+            users: [{ user: 'stale', pass: 'stale' }],
+          },
+        ],
+      },
+      httpAuth,
+    ],
+  ] as const)(
+    'prefers flat address and credentials over stale legacy arrays for %s',
+    (protocol, settings, expected) => {
+      const [server] = parseJsonConfigs([
+        { outbounds: [proxy(protocol, settings)] },
+      ]);
+      expect(server).toMatchObject(endpoint);
+      const cfg = XrayConfigCompiler.compile(server, runtime);
+      expect(cfg.outbounds?.[0].settings).toEqual({
+        ...endpoint,
+        ...expected,
+      });
+    },
+  );
+
+  it('falls back to legacy vnext/servers when flat address is empty', () => {
+    const vless = {
+      ...proxy('vless', {
+        address: '',
+        ...legacy({ id, encryption: 'none' }),
+      }),
+    };
+    const [server] = parseJsonConfigs([{ outbounds: [vless] }]);
+    expect(server).toMatchObject(endpoint);
+    const cfg = XrayConfigCompiler.compile(server, runtime);
+    expect(cfg.outbounds?.[0].settings).toEqual({
+      ...endpoint,
+      ...identity,
+      id,
+      encryption: 'none',
+    });
+
+    const trojan = proxy('trojan', {
+      address: '   ',
+      servers: [{ ...endpoint, password: 'secret' }],
+    });
+    const [trojanServer] = parseJsonConfigs([{ outbounds: [trojan] }]);
+    expect(trojanServer).toMatchObject(endpoint);
+    expect(
+      XrayConfigCompiler.compile(trojanServer, runtime).outbounds?.[0].settings,
+    ).toEqual({
+      ...endpoint,
+      password: 'secret',
+    });
+  });
 });

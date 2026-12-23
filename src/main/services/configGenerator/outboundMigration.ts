@@ -1,5 +1,9 @@
 import type { PerformanceSettings } from '@/shared/types';
-import type { XrayConfig, XrayOutbound } from '@/shared/xray-types';
+import type {
+  XrayConfig,
+  XrayOutbound,
+  XrayRoutingRule,
+} from '@/shared/xray-types';
 
 type Settings = Record<string, unknown>;
 
@@ -108,7 +112,9 @@ export function migrateLegacySettings(outbound: XrayOutbound): void {
   const legacy = settings[field];
   delete settings[field];
   // The old core preferred a flat address whenever both formats existed.
-  if (settings.address != null) return;
+  if (typeof settings.address === 'string' && settings.address.trim() !== '') {
+    return;
+  }
 
   const server = onlyRecord(legacy, field);
   settings.address = server.address;
@@ -132,6 +138,51 @@ export function migrateLegacySettings(outbound: XrayOutbound): void {
 export interface LegacyUdpPolicy {
   separateUdp: boolean;
   reject443: boolean;
+}
+
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, i) => sameJsonValue(item, b[i]))
+    );
+  }
+  const ra = record(a);
+  const rb = record(b);
+  if (!ra || !rb) return false;
+  const keysA = Object.keys(ra);
+  const keysB = Object.keys(rb);
+  return (
+    keysA.length === keysB.length &&
+    keysA.every((k) => Object.hasOwn(rb, k) && sameJsonValue(ra[k], rb[k]))
+  );
+}
+
+function isGeneratedUdp443BlockPair(
+  rule: XrayRoutingRule | undefined,
+  next: XrayRoutingRule | undefined,
+): boolean {
+  if (
+    !rule ||
+    !next ||
+    rule.outboundTag !== 'block' ||
+    rule.network !== 'udp' ||
+    String(rule.port) !== '443' ||
+    next.outboundTag !== 'proxy-udp' ||
+    next.network !== 'udp'
+  ) {
+    return false;
+  }
+  const strip = (input: XrayRoutingRule): Settings => {
+    const rest: Settings = { ...input };
+    delete rest.port;
+    delete rest.outboundTag;
+    return rest;
+  };
+  return sameJsonValue(strip(rule), strip(next));
 }
 
 /** Rebuild the generated UDP path on re-import. Raw routing rules are
@@ -158,13 +209,17 @@ export function takeLegacyUdpCopy(
     )
   )
     return;
+  const reject443 = (native.xudpProxyUDP443 ?? 'reject') === 'reject';
+  const rules = cfg.routing.rules;
   cfg.outbounds = outbounds.filter((o) => o !== udp);
-  cfg.routing.rules = cfg.routing.rules.filter(
-    (rule) => rule?.outboundTag !== 'proxy-udp',
+  cfg.routing.rules = rules.filter(
+    (rule, index) =>
+      rule?.outboundTag !== 'proxy-udp' &&
+      !(reject443 && isGeneratedUdp443BlockPair(rule, rules[index + 1])),
   );
   return {
     separateUdp: true,
-    reject443: (native.xudpProxyUDP443 ?? 'reject') === 'reject',
+    reject443,
   };
 }
 

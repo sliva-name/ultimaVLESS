@@ -175,11 +175,11 @@ export function applyLegacyUdpRouting(
         'Legacy Mux requires the reserved outbound tag "proxy-udp".',
       );
     }
-    const settings = { ...proxy.settings };
-    delete settings.multiplex;
-    // The pinned endpoint and stream (including any later chain dialer)
-    // must be identical for both paths. Only TCP keeps the shared pool.
-    cfg.outbounds.push({ ...proxy, tag: 'proxy-udp', settings });
+    const udp = structuredClone(proxy);
+    udp.tag = 'proxy-udp';
+    if (udp.settings) delete udp.settings.multiplex;
+    // Keep proxy-udp independent; attachChain updates both paths explicitly.
+    cfg.outbounds.push(udp);
   }
   const rules: XrayRoutingRule[] = [];
   function addUdpRules(match: Partial<XrayRoutingRule>) {
@@ -216,7 +216,9 @@ export function applyLegacyUdpRouting(
   // With no matching rule, Xray uses the first outbound. In selective
   // modes there is already an explicit catch-all route to direct.
   if (resolveRoutingMode(perf) === 'all' && cfg.outbounds[0]?.tag === 'proxy') {
-    addUdpRules({});
+    const ipIfNonMatch =
+      String(cfg.routing.domainStrategy ?? '').toLowerCase() === 'ipifnonmatch';
+    addUdpRules(ipIfNonMatch ? { ip: ['0.0.0.0/0', '::/0'] } : {});
   }
   cfg.routing.rules = rules;
 }
