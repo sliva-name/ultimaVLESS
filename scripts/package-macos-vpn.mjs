@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Arch, build, Platform } from 'electron-builder';
+import verifyMacosXray from './verify-macos-xray.cjs';
 
 if (process.platform !== 'darwin')
   throw new Error('Build the Network Extension on macOS');
@@ -103,7 +104,9 @@ const hostPermissions = permissions(id);
 const providerPermissions = permissions(provider);
 let app;
 let extension;
-async function embed({ appOutDir }) {
+async function embed(context) {
+  verifyMacosXray(context);
+  const { appOutDir } = context;
   app = path.join(appOutDir, pkg.build.productName + '.app');
   const contents = path.join(app, 'Contents');
   const bin = path.join(contents, 'Resources/bin');

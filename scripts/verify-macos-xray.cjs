@@ -1,4 +1,4 @@
-const { execFileSync } = require('node:child_process');
+const childProcess = require('node:child_process');
 const path = require('node:path');
 const { Arch } = require('electron-builder');
 
@@ -7,8 +7,17 @@ const { Arch } = require('electron-builder');
 module.exports = ({ electronPlatformName, arch, appOutDir, packager }) => {
   if (electronPlatformName !== 'darwin') return;
   const name = packager.appInfo.productFilename;
-  const binary = path.join(appOutDir, name + '.app', 'Contents', 'Resources', 'bin', 'xray');
+  const binary = path.join(
+    appOutDir,
+    name + '.app',
+    'Contents',
+    'Resources',
+    'bin',
+    'xray',
+  );
   const cpu = { [Arch.x64]: 'x86_64', [Arch.arm64]: 'arm64' }[arch];
   if (!cpu) throw new Error('Unsupported macOS target architecture');
-  execFileSync('lipo', ['-verify_arch', cpu, binary], { stdio: 'inherit' });
+  childProcess.execFileSync('/usr/bin/lipo', [binary, '-verify_arch', cpu], {
+    stdio: 'inherit',
+  });
 };
