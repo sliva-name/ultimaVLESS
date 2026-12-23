@@ -1,4 +1,5 @@
 import net from 'net';
+import { canonicalProxySettings } from './outboundMigration';
 import { BUNDLED_XRAY_VERSION } from '@/shared/constants';
 import { unbracketIpv6 } from '@/shared/networkAddresses';
 import type { VlessConfig } from '@/shared/types';
@@ -227,7 +228,8 @@ function collectPublicOutboundCompatTargets(server: VlessConfig): Array<{
       ) {
         continue;
       }
-      const address = readRawOutboundAddress(outbound.settings);
+      const settings = canonicalProxySettings(protocol, outbound.settings);
+      const address = readRawOutboundAddress(settings);
       if (!address) continue;
       const stream = outbound.streamSettings;
       const streamSecurity =
@@ -241,9 +243,7 @@ function collectPublicOutboundCompatTargets(server: VlessConfig): Array<{
         address,
         streamSecurity,
         vlessEncryption:
-          protocol === 'vless'
-            ? readRawVlessEncryption(outbound.settings)
-            : undefined,
+          protocol === 'vless' ? readRawVlessEncryption(settings) : undefined,
       });
     }
     if (targets.length > 0) return targets;
@@ -297,14 +297,6 @@ export function assertAllowInsecureNotUsed(
       `"allowInsecure" was removed in bundled Xray ${BUNDLED_XRAY_VERSION}; use pinnedPeerCertSha256 (pcs) and/or verifyPeerCertByName (vcn) instead.`,
     );
   }
-}
-
-/**
- * Public Trojan without Mux forms detectable TLS-in-TLS (TiT).
- * Project X docs require Mux for public Trojan outbounds.
- */
-export function requiresPublicTrojanMux(address: string): boolean {
-  return !isPrivateOrLocalEndpoint(address);
 }
 
 /** Values the removed WireGuard `settings.domainStrategy` accepted. */

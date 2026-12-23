@@ -17,7 +17,7 @@ The controller owns `inet ultimavless_ks` and checks its chain and initiating us
 - Root-owned TCP and UDP sockets to the pinned first hop and port. Xray runs as root under PolicyKit. Other root processes can also use that specific destination. Strict WireGuard requires one peer with a pinned address and port. Port hopping can fail.
 - The kernel interface index of the running TUN after verifying its device type, name, address and link state. An ordinary interface with the same name cannot take over that permission.
 
-On hosts with systemd-resolved and resolvectl, the client asks Xray to [route system DNS to the TUN gateway](https://github.com/XTLS/Xray-core/blob/v26.11.9/proxy/tun/tun_linux.go). On other hosts a resolver reachable only on the physical LAN may stop working. The client never opens a general DNS exception.
+On hosts with systemd-resolved and resolvectl, the client asks Xray to [route system DNS to the TUN gateway](https://github.com/XTLS/Xray-core/blob/v26.12.22/proxy/tun/tun_linux.go). On other hosts a resolver reachable only on the physical LAN may stop working. The client never opens a general DNS exception.
 
 Before accepting a DNS answer for the VPN server, the controller asks the kernel whether it has a route outside the tunnel. It can select an AAAA answer if IPv4 has no route. The client also checks individual next hops of multipath default routes when deciding whether to defer a switch.
 

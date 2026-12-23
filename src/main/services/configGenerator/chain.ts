@@ -102,15 +102,20 @@ export function attachChain(cfg: XrayConfig, viaCfg: XrayConfig): void {
   }
 
   // Without a socket of its own, the second hop's socket options mean nothing.
-  const stream = asNode(proxy.streamSettings) ?? {};
-  const sockopt = asNode(stream.sockopt) ?? {};
-  delete sockopt.interface;
-  delete sockopt.mark;
-  delete sockopt.tcpMptcp;
-  delete sockopt.tcpFastOpen;
-  sockopt.dialerProxy = CHAIN_VIA_TAG;
-  stream.sockopt = sockopt;
-  proxy.streamSettings = stream;
+  const attachDialer = (target: XrayOutbound): void => {
+    const stream = asNode(target.streamSettings) ?? {};
+    const sockopt = asNode(stream.sockopt) ?? {};
+    delete sockopt.interface;
+    delete sockopt.mark;
+    delete sockopt.tcpMptcp;
+    delete sockopt.tcpFastOpen;
+    sockopt.dialerProxy = CHAIN_VIA_TAG;
+    stream.sockopt = sockopt;
+    target.streamSettings = stream;
+  };
+  attachDialer(proxy);
+  const proxyUdp = cfg.outbounds?.find((o) => o?.tag === 'proxy-udp');
+  if (proxyUdp) attachDialer(proxyUdp);
 
   const outbounds = cfg.outbounds!;
   outbounds.splice(outbounds.indexOf(proxy) + 1, 0, ...picked);

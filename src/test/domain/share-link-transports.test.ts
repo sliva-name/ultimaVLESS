@@ -99,18 +99,18 @@ describe('Mux over XHTTP', () => {
         muxEnabled: true,
       },
     }).outbounds[0];
-    expect(outbound.mux).toEqual({ enabled: false });
+    expect(outbound.settings).not.toHaveProperty('multiplex');
   });
 
-  it('is not forced on public Trojan over XHTTP, but still over RAW', () => {
+  it('omits multiplex for both XHTTP and RAW Trojan', () => {
     const xhttp = parseOne(
       'trojan://pass@cdn.example.org:443?sni=cdn.example.org&type=xhttp&path=%2Ftx#T',
     );
-    expect(proxyOutbound(xhttp).mux).toEqual({ enabled: false });
+    expect(proxyOutbound(xhttp).settings).not.toHaveProperty('multiplex');
     const raw = parseOne(
       'trojan://pass@cdn.example.org:443?sni=cdn.example.org#T',
     );
-    expect(proxyOutbound(raw).mux).toMatchObject({ enabled: true });
+    expect(proxyOutbound(raw).settings).not.toHaveProperty('multiplex');
   });
 });
 

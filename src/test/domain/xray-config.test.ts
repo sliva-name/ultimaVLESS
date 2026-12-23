@@ -468,7 +468,12 @@ describe('XrayConfigCompiler', () => {
       },
     );
 
-    expect(config.outbounds[0].mux).toEqual({ enabled: false });
+    expect(config.outbounds[0].mux).toBeUndefined();
+    expect(config.outbounds[0].settings).not.toHaveProperty('multiplex');
+    expect(config.outbounds[0].settings).toMatchObject({
+      flow: 'xtls-rprx-vision',
+      encryption: 'none',
+    });
   });
 
   it('binds the TUN outbound sockets to an explicit adapter when given one', () => {
@@ -612,7 +617,7 @@ describe('XrayConfigCompiler', () => {
     });
   });
 
-  it('forces Mux for public Trojan outbounds (anti-TiT)', () => {
+  it('omits unsupported multiplex for Trojan even when Mux is enabled', () => {
     const config = XrayConfigCompiler.compile(
       makeServer({
         protocol: 'trojan',
@@ -625,15 +630,13 @@ describe('XrayConfigCompiler', () => {
         connectionMode: 'proxy',
         performanceSettings: {
           ...DEFAULT_PERFORMANCE_SETTINGS,
-          muxEnabled: false,
+          muxEnabled: true,
         },
       },
     );
 
-    expect(config.outbounds[0].mux).toMatchObject({
-      enabled: true,
-      concurrency: 8,
-    });
+    expect(config.outbounds[0]).not.toHaveProperty('mux');
+    expect(config.outbounds[0].settings).not.toHaveProperty('multiplex');
   });
 
   it('uses http/1.1 ALPN for WebSocket TLS', () => {
@@ -733,7 +736,7 @@ describe('XrayConfigCompiler', () => {
       },
     );
 
-    expect(config.version).toMatchObject({ min: '26.11.9' });
+    expect(config.version).toMatchObject({ min: '26.12.22' });
     expect(config.outbounds[0]).toMatchObject({
       protocol: 'hysteria',
       settings: {
@@ -753,8 +756,9 @@ describe('XrayConfigCompiler', () => {
           udp: [{ type: 'salamander', settings: { password: 'obfs-pass' } }],
         },
       },
-      mux: { enabled: false },
     });
+    expect(config.outbounds[0]).not.toHaveProperty('mux');
+    expect(config.outbounds[0].settings).not.toHaveProperty('multiplex');
   });
 
   it('compiles WireGuard without streamSettings or mux', () => {
@@ -778,7 +782,7 @@ describe('XrayConfigCompiler', () => {
       },
     );
 
-    expect(config.version).toMatchObject({ min: '26.11.9' });
+    expect(config.version).toMatchObject({ min: '26.12.22' });
     expect(config.outbounds[0]).toMatchObject({
       protocol: 'wireguard',
       settings: {
@@ -1073,7 +1077,7 @@ describe('XrayConfigCompiler', () => {
       },
     );
 
-    expect(config.version).toEqual({ min: '26.11.9', max: '99.0.0' });
+    expect(config.version).toEqual({ min: '26.12.22', max: '99.0.0' });
   });
 
   it('rejects raw outbound tag proxy when the protocol is not a tunnel', () => {

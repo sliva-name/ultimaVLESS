@@ -101,7 +101,7 @@ repositories {
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     // Xray-core for Android (2dust/AndroidLibXrayLite), fetched by `npm run fetch:core`.
-    implementation files('libs/libv2ray.aar')
+    implementation files('libs/libv2ray.aar') // Checked by preBuild.
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-ktx:$androidxCoreVersion"
@@ -112,6 +112,22 @@ dependencies {
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
 }
+
+// Gradle can also run from Android Studio without the npm download step.
+def verifyXrayCore = tasks.register('verifyXrayCore') {
+    def constants = file('../../../src/shared/constants.ts')
+    def versionFile = file('libs/core-version.txt')
+    def library = file('libs/libv2ray.aar')
+    doLast {
+        def match = constants.getText('UTF-8') =~ /BUNDLED_XRAY_VERSION\s*=\s*'(v[\d.]+)'/
+        if (!match.find()) throw new GradleException('Missing BUNDLED_XRAY_VERSION')
+        def required = match.group(1)
+        if (!library.isFile() || !versionFile.isFile() || versionFile.text.trim() != required) {
+            throw new GradleException("Expected libv2ray.aar ${required}. Run npm --prefix mobile run fetch:core before building.")
+        }
+    }
+}
+tasks.named('preBuild') { dependsOn verifyXrayCore }
 
 apply from: 'capacitor.build.gradle'
 

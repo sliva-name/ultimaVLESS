@@ -290,13 +290,13 @@ object CoreRuntime {
         tunnelOptions = null
     }
 
-    /** Cumulative bytes of the `proxy` outbound; libv2ray hands out deltas. */
+    /** Cumulative proxy bytes including the legacy UDP path. libv2ray hands out deltas. */
     fun traffic(): Pair<Long, Long> = synchronized(trafficLock) {
         val core = controller
         if (session != null && core != null && core.isRunning) {
             for (entry in core.queryAllOutboundTrafficStats().split(';')) {
                 val parts = entry.split(',')
-                if (parts.size != 3 || parts[0] != "proxy") continue
+                if (parts.size != 3 || (parts[0] != "proxy" && parts[0] != "proxy-udp")) continue
                 val bytes = parts[2].toLongOrNull() ?: continue
                 when (parts[1]) {
                     "uplink" -> uplink += bytes

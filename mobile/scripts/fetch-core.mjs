@@ -8,6 +8,7 @@
  * Xray as the desktop build. Every download is checked against the SHA-256
  * its publisher lists. Already present files of the right version are kept.
  */
+import { bundledXrayVersion } from '../../scripts/bundled-xray-version.mjs';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -19,7 +20,6 @@ const mobileDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
 );
-const repoDir = path.resolve(mobileDir, '..');
 const libsDir = path.join(mobileDir, 'android', 'app', 'libs');
 const geoDir = path.join(
   mobileDir,
@@ -31,19 +31,6 @@ const geoDir = path.join(
   'geo',
 );
 const markerPath = path.join(libsDir, 'core-version.txt');
-
-function bundledXrayVersion() {
-  const constants = fs.readFileSync(
-    path.join(repoDir, 'src', 'shared', 'constants.ts'),
-    'utf8',
-  );
-  const match = /BUNDLED_XRAY_VERSION\s*=\s*'(v[\d.]+)'/.exec(constants);
-  if (!match)
-    throw new Error(
-      'BUNDLED_XRAY_VERSION not found in src/shared/constants.ts',
-    );
-  return match[1];
-}
 
 function githubHeaders() {
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
@@ -89,6 +76,9 @@ async function fetchLibv2ray(version) {
   const aar = await download(asset.browser_download_url);
   verify('libv2ray.aar', aar, asset.digest.slice('sha256:'.length));
   fs.mkdirSync(libsDir, { recursive: true });
+  // A failed geodata download must not leave the previous version marker
+  // next to a different AAR when the user switches branches.
+  fs.rmSync(markerPath, { force: true });
   fs.writeFileSync(path.join(libsDir, 'libv2ray.aar'), aar);
 }
 
@@ -155,7 +145,13 @@ async function main() {
     console.log(`Android core ${version} is already in place.`);
     return;
   }
-  await fetchLibv2ray(version);
+  try {
+    await fetchLibv2ray(version);
+  } catch (error) {
+    throw new Error(
+      `Android core ${version} unavailable or unverified. Do not merge into main until libv2ray.aar is verified. ${error.message}`,
+    );
+  }
   await fetchGeodata(version);
   fs.writeFileSync(markerPath, `${version}\n`);
   console.log(`Android core ${version} ready.`);

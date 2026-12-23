@@ -1,6 +1,7 @@
 import type { PerformanceSettings, RoutingMode } from '@/shared/types';
 import { toXrayDomainMatcher } from '@/shared/splitTunneling';
-import type { XrayRoutingRule } from '@/shared/xray-types';
+import type { XrayConfig, XrayRoutingRule } from '@/shared/xray-types';
+import type { LegacyUdpPolicy } from './outboundMigration';
 import { coreProbeRoute } from '../coreProbe';
 
 /**
@@ -147,6 +148,79 @@ export function buildSiteRules(perf: PerformanceSettings): XrayRoutingRule[] {
 
 export function buildPrivateBypassRule(): XrayRoutingRule {
   return { type: 'field', ip: ['geoip:private'], outboundTag: 'direct' };
+}
+
+function matches443(port: XrayRoutingRule['port']): boolean {
+  if (port == null) return true;
+  return String(port)
+    .split(',')
+    .some((value) => {
+      const [start, end = start] = value.trim().split('-').map(Number);
+      return start <= 443 && end >= 443;
+    });
+}
+
+/** Mirror only the part of a proxy rule that can carry UDP. Keep more
+ * specific exceptions (including DNS and LAN) in their original order. */
+export function applyLegacyUdpRouting(
+  cfg: XrayConfig,
+  perf: PerformanceSettings,
+  policy: LegacyUdpPolicy,
+): void {
+  const proxy = cfg.outbounds?.find((o) => o.tag === 'proxy');
+  if (!proxy || !cfg.outbounds || !cfg.routing) return;
+  if (policy.separateUdp) {
+    if (cfg.outbounds.some((o) => o.tag === 'proxy-udp')) {
+      throw new Error(
+        'Legacy Mux requires the reserved outbound tag "proxy-udp".',
+      );
+    }
+    const udp = structuredClone(proxy);
+    udp.tag = 'proxy-udp';
+    if (udp.settings) delete udp.settings.multiplex;
+    // Keep proxy-udp independent; attachChain updates both paths explicitly.
+    cfg.outbounds.push(udp);
+  }
+  const rules: XrayRoutingRule[] = [];
+  function addUdpRules(match: Partial<XrayRoutingRule>) {
+    if (
+      match.network != null &&
+      !String(match.network)
+        .toLowerCase()
+        .split(',')
+        .some((n) => n.trim() === 'udp')
+    )
+      return;
+    if (policy.reject443 && matches443(match.port)) {
+      rules.push({
+        ...match,
+        type: 'field',
+        network: 'udp',
+        port: '443',
+        outboundTag: 'block',
+      });
+    }
+    if (policy.separateUdp) {
+      rules.push({
+        ...match,
+        type: 'field',
+        network: 'udp',
+        outboundTag: 'proxy-udp',
+      });
+    }
+  }
+  for (const rule of cfg.routing.rules) {
+    if (rule.outboundTag === 'proxy') addUdpRules(rule);
+    rules.push(rule);
+  }
+  // With no matching rule, Xray uses the first outbound. In selective
+  // modes there is already an explicit catch-all route to direct.
+  if (resolveRoutingMode(perf) === 'all' && cfg.outbounds[0]?.tag === 'proxy') {
+    const ipIfNonMatch =
+      String(cfg.routing.domainStrategy ?? '').toLowerCase() === 'ipifnonmatch';
+    addUdpRules(ipIfNonMatch ? { ip: ['0.0.0.0/0', '::/0'] } : {});
+  }
+  cfg.routing.rules = rules;
 }
 
 /** Apps that skip the tunnel in every mode. */

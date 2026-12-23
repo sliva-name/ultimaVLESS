@@ -74,6 +74,7 @@
       "dist-electron/**/*",
       "package.json"
     ],
+    "afterPack": "scripts/verify-macos-xray.cjs",
     "extraResources": [
       {
         "from": "resources/bin",
@@ -81,7 +82,6 @@
         "filter": [
           "xray.exe",
           "ultima-wfp.exe",
-          "xray",
           "geoip.dat",
           "geosite.dat",
           "wintun.dll",
@@ -143,10 +143,28 @@
       "warningsAsErrors": false
     },
     "mac": {
+      "extraResources": [
+        {
+          "from": "resources/bin/darwin-${arch}",
+          "to": "bin",
+          "filter": [
+            "xray"
+          ]
+        }
+      ],
       "icon": "resources/bin/logo.icns",
       "category": "public.app-category.utilities"
     },
     "linux": {
+      "extraResources": [
+        {
+          "from": "resources/bin",
+          "to": "bin",
+          "filter": [
+            "xray"
+          ]
+        }
+      ],
       "maintainer": "UltimaVPN antyuhov2@gmail.com",
       "icon": "resources/bin/logo-256x256.png",
       "category": "Network",

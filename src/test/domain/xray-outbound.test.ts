@@ -10,7 +10,6 @@ import {
   isServerPublicOutboundCompatible,
   migrateLegacyUdpHop,
   normalizeVmessSecurity,
-  requiresPublicTrojanMux,
   wireGuardTargetStrategy,
 } from '@/main/services/configGenerator/outboundCompat';
 import { makeServer } from '@/test/factories';
@@ -171,11 +170,6 @@ describe('outboundCompat', () => {
   it('rejects allowInsecure', () => {
     expect(() => assertAllowInsecureNotUsed(true)).toThrow(/allowInsecure/);
     expect(() => assertAllowInsecureNotUsed(false)).not.toThrow();
-  });
-
-  it('requires Mux for public Trojan addresses only', () => {
-    expect(requiresPublicTrojanMux('example.com')).toBe(true);
-    expect(requiresPublicTrojanMux('192.168.0.10')).toBe(false);
   });
 
   it('classifies catalog servers with the same public-outbound rules as generation', () => {

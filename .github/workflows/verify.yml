@@ -92,6 +92,14 @@ jobs:
       - name: Build the WebView bundle
         run: npm --prefix mobile run build:web
 
+      # Release jobs build their own APK later. Verify the pinned Android
+      # library before create-release can create a tag or publish artifacts.
+      - name: Require matching Android Xray before release
+        if: github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch'
+        run: npm --prefix mobile run fetch:core
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   android:
     name: Android APK (debug)
     # A release builds and signs its own APKs; no second build there.
