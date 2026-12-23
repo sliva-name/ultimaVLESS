@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"reflect"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -201,7 +202,7 @@ func validate(config []byte, strict bool) error {
 	if json.Unmarshal(root["outbounds"], &outputs) != nil || len(outputs) == 0 || outputs[0].Tag != "proxy" {
 		return denied
 	}
-	for _, o := range outputs {
+	for index, o := range outputs {
 		switch o.Protocol {
 		case "freedom":
 			if strict || o.Tag != "direct" {
@@ -216,6 +217,9 @@ func validate(config []byte, strict bool) error {
 				return denied
 			}
 		case "vless", "vmess", "shadowsocks", "trojan", "hysteria", "wireguard", "socks", "http":
+			if o.Tag == "proxy-udp" && (o.Protocol == "vless" || o.Protocol == "vmess") && sameUDPProxy(root["outbounds"], index) {
+				continue
+			}
 			if o.Tag != "proxy" && o.Tag != "chain-via" {
 				return denied
 			}
@@ -224,6 +228,24 @@ func validate(config []byte, strict bool) error {
 		}
 	}
 	return nil
+}
+
+// The UDP path is a copy of the active proxy with the shared pool removed.
+// A new tag must never authorize a different server or dialer in strict mode.
+func sameUDPProxy(raw json.RawMessage, index int) bool {
+	var outputs []map[string]any
+	if json.Unmarshal(raw, &outputs) != nil {
+		return false
+	}
+	main, udp := outputs[0], outputs[index]
+	settings, ok := main["settings"].(map[string]any)
+	if !ok || settings["multiplex"] == nil {
+		return false
+	}
+	delete(settings, "multiplex")
+	delete(main, "tag")
+	delete(udp, "tag")
+	return reflect.DeepEqual(main, udp)
 }
 
 // The WireGuard bind uses one socket for all peers. Its controller only
@@ -263,11 +285,13 @@ func counter(direction string) int64 {
 	if instance == nil || instance.Stats == nil {
 		return 0
 	}
-	c := instance.Stats.GetCounter("outbound>>>proxy>>>traffic>>>" + direction)
-	if c == nil {
-		return 0
+	var total int64
+	for _, tag := range []string{"proxy", "proxy-udp"} {
+		if c := instance.Stats.GetCounter("outbound>>>" + tag + ">>>traffic>>>" + direction); c != nil {
+			total += c.Value()
+		}
 	}
-	return c.Value()
+	return total
 }
 
 func noRedirect(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }

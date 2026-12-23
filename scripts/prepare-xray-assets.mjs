@@ -161,6 +161,15 @@ async function main() {
   const arch = normalizeArch(args.arch || process.arch);
   const version = String(args.version || process.env.XRAY_VERSION || DEFAULT_XRAY_VERSION);
 
+  // A single release run builds both Macs. Leave the host binary in bin
+  // for development, but package only the per-target copies below.
+  const targets = platform === 'darwin' && !args.arch
+    ? [arch === 'arm64' ? 'x64' : 'arm64', arch]
+    : [arch];
+  for (const target of targets) await prepareAssets(platform, target, version);
+}
+
+async function prepareAssets(platform, arch, version) {
   fs.mkdirSync(RESOURCES_DIR, { recursive: true });
 
   const candidateNames = getCandidateNames(platform, arch);
@@ -238,6 +247,13 @@ async function main() {
       }
     } else {
       const xrayPath = path.join(RESOURCES_DIR, 'xray');
+      if (platform === 'darwin') {
+        const macDir = path.join(RESOURCES_DIR, 'darwin-' + arch);
+        fs.mkdirSync(macDir, { recursive: true });
+        const target = path.join(macDir, 'xray');
+        fs.copyFileSync(xrayPath, target);
+        fs.chmodSync(target, 0o755);
+      }
       try {
         fs.chmodSync(xrayPath, 0o755);
       } catch {
@@ -246,12 +262,10 @@ async function main() {
     }
 
     const xrayBin = platform === 'win32' ? 'xray.exe' : 'xray';
-    const versionRun = spawnSync(
-      path.join(RESOURCES_DIR, xrayBin),
-      ['version'],
-      { encoding: 'utf8' },
-    );
-    const versionLine = String(versionRun.stdout || '').trim().split('\n')[0];
+    const versionRun = platform === process.platform && arch === process.arch
+      ? spawnSync(path.join(RESOURCES_DIR, xrayBin), ['version'], { encoding: 'utf8' })
+      : undefined;
+    const versionLine = String(versionRun?.stdout || '').trim().split('\n')[0];
     fs.writeFileSync(
       path.join(RESOURCES_DIR, 'xray-version.txt'),
       `${version}\n${versionLine}\n`,

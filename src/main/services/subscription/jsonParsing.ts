@@ -3,6 +3,7 @@ import {
   createHashedIdentityToken,
   createStableServerId,
 } from '@/shared/serverIdentity';
+import { canonicalProxySettings } from '@/main/services/configGenerator/outboundMigration';
 import { logger } from '@/main/services/LoggerService';
 import {
   adoptProxyOutboundTag,
@@ -138,7 +139,10 @@ export function parseJsonConfigs(configs: unknown[]): VlessConfig[] {
       let proxyUser = '';
       let proxyPass = '';
 
-      const settings = asRecord(outbound.settings);
+      const settings = canonicalProxySettings(
+        protocol,
+        asRecord(outbound.settings) ?? undefined,
+      );
       const vnext = asArray(settings?.vnext);
       if (vnext.length > 0) {
         const firstVnext = asRecord(vnext[0]);

@@ -2,6 +2,7 @@ import net from 'net';
 import { unbracketIpv6 } from '@/shared/networkAddresses';
 import type { VlessConfig } from '@/shared/types';
 import type { XrayConfig } from '@/shared/xray-types';
+import { canonicalProxySettings } from '@/main/services/configGenerator/outboundMigration';
 import { findRawProxyOutbound } from '@/main/services/configGenerator/proxyTag';
 
 type MutableNode = Record<string, unknown>;
@@ -92,7 +93,11 @@ export function bindProxyEndpointToIp(
 
   const raw = JSON.parse(JSON.stringify(server.rawConfig)) as XrayConfig;
   const outbound = findRawProxyOutbound(raw.outbounds);
-  const settings = asNode(outbound?.settings);
+  const settings = canonicalProxySettings(
+    String(outbound?.protocol ?? server.protocol ?? 'vless'),
+    asNode(outbound?.settings) ?? undefined,
+  );
+  if (outbound && settings) outbound.settings = settings;
   if (outbound?.protocol === 'wireguard') {
     // settings.address is the local interface's address list.
     const peers = settings?.peers;

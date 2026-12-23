@@ -21,7 +21,22 @@ function requireResource(name) {
 }
 
 requireResource('xray.exe');
-requireResource('xray');
+if (platform === 'mac' || platform === 'linux') {
+  const dir =
+    platform === 'mac' ? 'resources/bin/darwin-${arch}' : 'resources/bin';
+  const resources = packageJson.build[platform]?.extraResources ?? [];
+  if (
+    extraResources.includes('xray') ||
+    !resources.some(
+      (item) =>
+        item.from === dir && item.to === 'bin' && item.filter?.includes('xray'),
+    )
+  ) {
+    throw new Error(
+      'Expected a platform-specific Xray resource for ' + platform,
+    );
+  }
+}
 requireResource('geoip.dat');
 requireResource('geosite.dat');
 requireResource('logo.ico');

@@ -19,7 +19,11 @@ import {
 import {
   applyMultiplex,
   blockingSettings,
+  isBlockingFirewall,
   migrateLegacySettings,
+  migrateXhttp,
+  takeLegacyUdpCopy,
+  type LegacyUdpPolicy,
 } from './configGenerator/outboundMigration';
 import {
   createLocalProxyInbounds,
@@ -45,6 +49,7 @@ import {
   buildProbePinRules,
   buildProxyAppRules,
   buildSiteRules,
+  applyLegacyUdpRouting,
   resolveRoutingMode,
 } from './configGenerator/routing';
 import { withHysteriaBandwidth } from './configGenerator/hysteriaBandwidth';
@@ -254,6 +259,7 @@ export class XrayConfigPipeline {
     this.assertAuxiliaryOutboundProtocols(cfg);
     this.migrateRemovedOutboundFields(cfg);
     this.applyPerfToOutbounds(cfg, perf);
+    const importedUdp = takeLegacyUdpCopy(cfg);
     this.sanitizeRawRoutingRules(cfg);
     this.applyPerfToRouting(cfg, perf);
     this.assertRawOutboundCompatibility(cfg);
@@ -263,7 +269,7 @@ export class XrayConfigPipeline {
     });
     if (connectionMode === 'tun') dropTunMulticast(cfg);
     applySocketOptions(cfg, perf, connectionMode);
-    this.finalizeConfig(cfg, perf);
+    this.finalizeConfig(cfg, perf, importedUdp);
 
     return cfg;
   }
@@ -404,10 +410,16 @@ export class XrayConfigPipeline {
   private static finalizeConfig(
     cfg: XrayConfig,
     perf: PerformanceSettings,
+    importedUdp?: LegacyUdpPolicy,
   ): void {
+    let policy = importedUdp;
     for (const outbound of cfg.outbounds ?? []) {
-      if (outbound) applyMultiplex(outbound, perf);
+      if (!outbound) continue;
+      migrateXhttp(outbound);
+      const legacy = applyMultiplex(outbound, perf);
+      if (legacy) policy = legacy;
     }
+    if (policy) applyLegacyUdpRouting(cfg, perf, policy);
     const existing =
       cfg.version && typeof cfg.version === 'object' ? cfg.version : {};
     cfg.version = {
@@ -443,7 +455,7 @@ export class XrayConfigPipeline {
     }
 
     let hasProxy = false;
-    for (const outbound of cfg.outbounds as MutableOutbound[]) {
+    for (const outbound of cfg.outbounds) {
       if (!outbound) continue;
       const tag = outbound.tag;
       const protocol = outbound.protocol;
@@ -455,9 +467,13 @@ export class XrayConfigPipeline {
           );
         }
       }
-      if (tag === 'block' && protocol !== 'blackhole') {
+      if (
+        tag === 'block' &&
+        protocol !== 'blackhole' &&
+        !isBlockingFirewall(outbound)
+      ) {
         throw new Error(
-          `Raw config outbound tag "block" must use protocol blackhole, got ${String(protocol ?? 'unknown')}.`,
+          `Raw config outbound tag "block" must use protocol blackhole or an unconditional blocking firewall, got ${String(protocol ?? 'unknown')}.`,
         );
       }
       if (tag === 'direct' && protocol !== 'freedom') {
@@ -1257,7 +1273,7 @@ export class XrayConfigPipeline {
       const extra =
         config.xhttpExtra || config.noGRPCHeader !== undefined
           ? {
-              ...(config.xhttpExtra ?? {}),
+              ...structuredClone(config.xhttpExtra ?? {}),
               ...(config.noGRPCHeader !== undefined
                 ? { noGRPCHeader: config.noGRPCHeader }
                 : {}),
@@ -1416,12 +1432,18 @@ export class XrayConfigPipeline {
     const xhttp = mutable[xhttpKey];
     if (!xhttp || typeof xhttp !== 'object' || Array.isArray(xhttp)) return;
 
+    // With extra present Xray takes only path, host and mode from the
+    // top level. Carry the remaining options across when injecting XMUX.
     const existingExtra =
       xhttp.extra &&
       typeof xhttp.extra === 'object' &&
       !Array.isArray(xhttp.extra)
-        ? (xhttp.extra as MutableConfigNode)
-        : {};
+        ? { ...(xhttp.extra as MutableConfigNode) }
+        : Object.fromEntries(
+            Object.entries(xhttp).filter(
+              ([key]) => !['path', 'host', 'mode', 'extra'].includes(key),
+            ),
+          );
     const existingXmux =
       existingExtra.xmux &&
       typeof existingExtra.xmux === 'object' &&

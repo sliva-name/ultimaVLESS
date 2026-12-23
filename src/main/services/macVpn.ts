@@ -67,13 +67,20 @@ export function packetConfig(source: XrayConfig, strict: boolean): XrayConfig {
         settings: { name: 'utun', mtu: tun.settings?.mtu ?? 1400 },
       },
     ],
-    outbounds: source.outbounds.map((o) =>
-      // The native provider only admits the unconditional blackhole alias
-      // for blocked tags. Never allow arbitrary freedom settings in strict mode.
-      o.tag === 'block' || (strict && o.tag === 'direct')
-        ? { tag: o.tag, protocol: 'blackhole', settings: {} }
-        : o,
-    ),
+    outbounds: source.outbounds.map((o) => {
+      // The native provider admits only blackhole for blocked tags.
+      if (o.tag !== 'block' && !(strict && o.tag === 'direct')) return o;
+      const firewall = o.settings?.firewall;
+      const response =
+        o.tag === 'block' && Array.isArray(firewall)
+          ? firewall[0]?.reply
+          : undefined;
+      return {
+        tag: o.tag,
+        protocol: 'blackhole',
+        settings: response ? { response } : {},
+      };
+    }),
     routing: source.routing,
     dns: source.dns,
     fakedns: source.fakedns,
@@ -362,7 +369,8 @@ export class MacVpnSession {
       if (i && options.gapMs) {
         try {
           if (options.signal) await waitForRetry(options.gapMs, options.signal);
-          else await new Promise((resolve) => setTimeout(resolve, options.gapMs));
+          else
+            await new Promise((resolve) => setTimeout(resolve, options.gapMs));
         } catch {
           return false;
         }

@@ -30,6 +30,27 @@ func TestStrictConfig(t *testing.T) {
 	}
 }
 
+func TestLegacyUDPProxy(t *testing.T) {
+	proxy := strings.Split(strings.Split(sample, `"outbounds":[`)[1], `]}`)[0]
+	tcp := strings.Replace(proxy, `"settings":{`, `"settings":{"multiplex":{"maxInnerConns":8},`, 1)
+	udp := strings.Replace(proxy, `"proxy"`, `"proxy-udp"`, 1)
+	compiled := func(second string) []byte {
+		return []byte(strings.Replace(sample, proxy, tcp+","+second, 1))
+	}
+	if err := validate(compiled(udp), true); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		strings.Replace(udp, "192.0.2.1", "192.0.2.2", 1),
+		strings.Replace(udp, "vless", "freedom", 1),
+		strings.Replace(udp, "vpn.example", "other.example", 1),
+	} {
+		if validate(compiled(bad), true) == nil {
+			t.Fatal("accepted a different UDP proxy")
+		}
+	}
+}
+
 func TestProxyCounters(t *testing.T) {
 	cfg, err := core.LoadConfig("json", strings.NewReader(`{"stats":{}}`))
 	if err != nil {
@@ -46,7 +67,12 @@ func TestProxyCounters(t *testing.T) {
 		t.Fatal(err)
 	}
 	upload.Add(37)
-	if counter("uplink") != 37 || counter("downlink") != 0 {
+	udp, err := engine.Stats.RegisterCounter("outbound>>>proxy-udp>>>traffic>>>uplink")
+	if err != nil {
+		t.Fatal(err)
+	}
+	udp.Add(12)
+	if counter("uplink") != 49 || counter("downlink") != 0 {
 		t.Fatal("proxy traffic counters are unavailable or mixed")
 	}
 	stop()
