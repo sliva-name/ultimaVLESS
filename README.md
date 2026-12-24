@@ -224,6 +224,12 @@ npm run dev
 
 `prepare:xray:*` скачивает Xray-core и `geoip.dat` / `geosite.dat` в `resources/bin` (для macOS и Linux — `prepare:xray:mac` и `prepare:xray:linux`). `npm run dev` запускает клиент в режиме разработки. Сборка установщиков — `npm run build` (Windows), `npm run build:mac`, `npm run build:linux`, результат — в `release/<версия>/`. Проверки, как в CI: `npm run verify:ci`.
 
+## Подпись кода
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+Политика подписи кода, состав подписываемых Windows-бинарников и политика приватности описаны в [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+
 ## Лицензия
 
 MIT — программа распространяется бесплатно и с открытым исходным кодом.

@@ -227,6 +227,12 @@ npm run dev
 
 `prepare:xray:*` downloads Xray-core and `geoip.dat` / `geosite.dat` into `resources/bin` (for macOS and Linux — `prepare:xray:mac` and `prepare:xray:linux`). `npm run dev` starts the client in development mode. Installers are built with `npm run build` (Windows), `npm run build:mac`, `npm run build:linux`, and land in `release/<version>/`. The same checks as CI: `npm run verify:ci`.
 
+## Code signing
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for the code signing policy, covered Windows binaries, team roles, and privacy policy.
+
 ## License
 
 MIT — the application is free and open-source.

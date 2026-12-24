@@ -1,0 +1,278 @@
+name: Test Windows Code Signing (SignPath)
+
+on:
+  workflow_dispatch:
+    inputs:
+      signing_policy_slug:
+        description: 'SignPath signing policy slug (defaults to SIGNPATH_TEST_SIGNING_POLICY_SLUG variable or test-signing)'
+        required: false
+        default: ''
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  sign-windows-test:
+    name: Build & Test-Sign Windows (SignPath)
+    runs-on: windows-latest
+    env:
+      SIGNPATH_POLICY_SLUG: ${{ inputs.signing_policy_slug || vars.SIGNPATH_TEST_SIGNING_POLICY_SLUG || 'test-signing' }}
+    steps:
+      - name: Validate SignPath test configuration
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN_VALUE: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG_ID_VALUE: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG_VALUE: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_APP_CONFIG_SLUG_VALUE: ${{ vars.SIGNPATH_APP_ARTIFACT_CONFIGURATION_SLUG }}
+          SIGNPATH_PACKAGES_CONFIG_SLUG_VALUE: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $missing = @()
+          if ([string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN_VALUE)) { $missing += 'secrets.SIGNPATH_API_TOKEN' }
+          if ([string]::IsNullOrWhiteSpace($env:SIGNPATH_ORG_ID_VALUE)) { $missing += 'vars.SIGNPATH_ORGANIZATION_ID' }
+          if ([string]::IsNullOrWhiteSpace($env:SIGNPATH_PROJECT_SLUG_VALUE)) { $missing += 'vars.SIGNPATH_PROJECT_SLUG' }
+          if ([string]::IsNullOrWhiteSpace($env:SIGNPATH_APP_CONFIG_SLUG_VALUE)) { $missing += 'vars.SIGNPATH_APP_ARTIFACT_CONFIGURATION_SLUG' }
+          if ([string]::IsNullOrWhiteSpace($env:SIGNPATH_PACKAGES_CONFIG_SLUG_VALUE)) { $missing += 'vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG' }
+          if ([string]::IsNullOrWhiteSpace($env:SIGNPATH_POLICY_SLUG)) { $missing += 'signing_policy_slug / vars.SIGNPATH_TEST_SIGNING_POLICY_SLUG' }
+          if ($missing.Count -gt 0) {
+            throw "Missing required SignPath configuration: $($missing -join ', ')"
+          }
+          Write-Host "Using SignPath test policy slug: $env:SIGNPATH_POLICY_SLUG"
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Verify CI gates
+        run: npm run verify:ci
+
+      - name: Verify Windows release config
+        run: npm run verify:release:win
+
+      - name: Prepare Xray assets
+        run: npm run prepare:xray:win
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate app icon files exist
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $requiredIcons = @("resources/bin/logo.ico", "resources/bin/logo-256x256.png")
+          foreach ($iconPath in $requiredIcons) {
+            if (-not (Test-Path $iconPath)) {
+              throw "Missing required icon asset in repository: $iconPath"
+            }
+          }
+
+      - name: Build unpacked Windows app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm run build:electron
+          if ($LASTEXITCODE -ne 0) { throw "npm run build:electron failed with exit code $LASTEXITCODE" }
+          npx electron-builder --win --dir --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { throw "electron-builder --dir failed with exit code $LASTEXITCODE" }
+          $version = (node -p "require('./package.json').version").Trim()
+          $unpackedDir = Join-Path "release" (Join-Path $version "win-unpacked")
+          node scripts/ensure-windows-app-update-yml.mjs $unpackedDir
+          if ($LASTEXITCODE -ne 0) { throw "ensure-windows-app-update-yml failed with exit code $LASTEXITCODE" }
+
+      - name: Prepare Windows app binaries for SignPath
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (node -p "require('./package.json').version").Trim()
+          $unpackedDir = Join-Path "release" (Join-Path $version "win-unpacked")
+          $signingInput = Join-Path $env:RUNNER_TEMP "signing-input-app"
+          if (Test-Path $signingInput) {
+            Remove-Item -Path $signingInput -Recurse -Force
+          }
+          New-Item -Path $signingInput -ItemType Directory -Force | Out-Null
+
+          $targets = @(
+            (Join-Path $unpackedDir "UltimaVLESS.exe"),
+            (Join-Path $unpackedDir "resources/bin/ultima-wfp.exe")
+          )
+          foreach ($target in $targets) {
+            if (-not (Test-Path $target)) {
+              throw "Missing required Windows app binary for signing: $target"
+            }
+            Copy-Item -Path $target -Destination $signingInput -Force
+          }
+
+      - name: Upload unsigned Windows app binaries for SignPath
+        id: upload-unsigned-app
+        uses: actions/upload-artifact@v7
+        with:
+          name: UltimaVLESS-Windows-app-unsigned-${{ github.run_id }}
+          path: ${{ runner.temp }}/signing-input-app/*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign Windows app binaries with SignPath
+        id: sign-windows-app
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_APP_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-app.outputs.artifact-id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: ${{ runner.temp }}/signed-windows-app
+
+      - name: Verify and replace signed Windows app binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (node -p "require('./package.json').version").Trim()
+          $unpackedDir = Join-Path "release" (Join-Path $version "win-unpacked")
+          $signedRoot = Join-Path $env:RUNNER_TEMP "signed-windows-app"
+
+          $expectedTargets = @{
+            "UltimaVLESS.exe" = (Join-Path $unpackedDir "UltimaVLESS.exe")
+            "ultima-wfp.exe"  = (Join-Path $unpackedDir "resources/bin/ultima-wfp.exe")
+          }
+
+          foreach ($entry in $expectedTargets.GetEnumerator()) {
+            $matches = @(Get-ChildItem -Path $signedRoot -Recurse -File -Filter $entry.Key)
+            if ($matches.Count -ne 1) {
+              throw "Expected exactly 1 signed file for $($entry.Key), found $($matches.Count)"
+            }
+            $signedFile = $matches[0]
+            $sig = Get-AuthenticodeSignature -LiteralPath $signedFile.FullName
+            Write-Host "$($entry.Key): Status=$($sig.Status); Subject=$($sig.SignerCertificate.Subject); Thumbprint=$($sig.SignerCertificate.Thumbprint)"
+            if ($null -eq $sig.SignerCertificate -or $sig.Status -in @('NotSigned', 'HashMismatch')) {
+              throw "Invalid test Authenticode signature on $($entry.Key): Status=$($sig.Status)"
+            }
+            Copy-Item -Path $signedFile.FullName -Destination $entry.Value -Force
+          }
+
+      - name: Package signed Windows app into NSIS and Portable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (node -p "require('./package.json').version").Trim()
+          $unpackedDir = Join-Path "release" (Join-Path $version "win-unpacked")
+          npx electron-builder --win nsis portable --x64 --publish never --prepackaged $unpackedDir
+          if ($LASTEXITCODE -ne 0) { throw "electron-builder --prepackaged failed with exit code $LASTEXITCODE" }
+
+      - name: Prepare Windows packages for SignPath
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (node -p "require('./package.json').version").Trim()
+          $releaseVersionDir = Join-Path "release" $version
+          $signingInput = Join-Path $env:RUNNER_TEMP "signing-input-packages"
+          if (Test-Path $signingInput) {
+            Remove-Item -Path $signingInput -Recurse -Force
+          }
+          New-Item -Path $signingInput -ItemType Directory -Force | Out-Null
+
+          foreach ($pattern in @("UltimaVLESS-Setup-*.exe", "UltimaVLESS-Portable-*.exe")) {
+            $matches = @(Get-ChildItem -Path $releaseVersionDir -File -Filter $pattern)
+            if ($matches.Count -ne 1) {
+              throw "Expected exactly 1 Windows package matching $pattern, found $($matches.Count)"
+            }
+            Copy-Item -Path $matches[0].FullName -Destination $signingInput -Force
+          }
+
+      - name: Upload unsigned Windows packages for SignPath
+        id: upload-unsigned-packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: UltimaVLESS-Windows-packages-unsigned-${{ github.run_id }}
+          path: ${{ runner.temp }}/signing-input-packages/*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign Windows packages with SignPath
+        id: sign-windows-packages
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-packages.outputs.artifact-id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: ${{ runner.temp }}/signed-windows-packages
+
+      - name: Verify and replace signed Windows packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (node -p "require('./package.json').version").Trim()
+          $releaseVersionDir = Join-Path "release" $version
+          $signedRoot = Join-Path $env:RUNNER_TEMP "signed-windows-packages"
+
+          foreach ($pattern in @("UltimaVLESS-Setup-*.exe", "UltimaVLESS-Portable-*.exe")) {
+            $signedMatches = @(Get-ChildItem -Path $signedRoot -Recurse -File -Filter $pattern)
+            if ($signedMatches.Count -ne 1) {
+              throw "Expected exactly 1 signed package matching $pattern, found $($signedMatches.Count)"
+            }
+            $signedFile = $signedMatches[0]
+            $sig = Get-AuthenticodeSignature -LiteralPath $signedFile.FullName
+            Write-Host "$($signedFile.Name): Status=$($sig.Status); Subject=$($sig.SignerCertificate.Subject); Thumbprint=$($sig.SignerCertificate.Thumbprint)"
+            if ($null -eq $sig.SignerCertificate -or $sig.Status -in @('NotSigned', 'HashMismatch')) {
+              throw "Invalid test Authenticode signature on $($signedFile.Name): Status=$($sig.Status)"
+            }
+            $destination = Join-Path $releaseVersionDir $signedFile.Name
+            if (-not (Test-Path $destination)) {
+              throw "Signed artifact was not present in the original release output: $($signedFile.Name)"
+            }
+            Copy-Item -Path $signedFile.FullName -Destination $destination -Force
+          }
+
+      - name: Refresh Windows update metadata after signing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node scripts/refresh-windows-update-metadata.mjs release
+          if ($LASTEXITCODE -ne 0) { throw "refresh-windows-update-metadata failed with exit code $LASTEXITCODE" }
+
+      - name: Build SHA256 checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = Get-ChildItem -Path "release" -Recurse -File -Include "UltimaVLESS-Setup-*.exe", "UltimaVLESS-Portable-*.exe"
+          if (-not $files) {
+            throw "No signed Windows package .exe artifacts were produced"
+          }
+          $output = @()
+          foreach ($file in $files) {
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLower()
+            $relative = Resolve-Path -Relative -Path $file.FullName
+            $output += "$hash  $relative"
+          }
+          $output | Set-Content -Path "release/SHA256SUMS-windows.txt" -Encoding utf8
+
+      - name: Upload test-signed Windows bundle (non-release)
+        uses: actions/upload-artifact@v7
+        with:
+          name: UltimaVLESS-Windows-test-signed-${{ github.run_id }}
+          path: |
+            release/**/UltimaVLESS-Setup-*.exe
+            release/**/UltimaVLESS-Portable-*.exe
+            release/**/latest.yml
+            release/**/*.exe.blockmap
+            release/SHA256SUMS-windows.txt
+          if-no-files-found: error
+          retention-days: 7
